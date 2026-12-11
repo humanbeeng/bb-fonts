@@ -1,15 +1,9 @@
-import {
-  forwardRef,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type ComponentProps,
-} from "react";
+import { useEffect, useState, type ChangeEvent, type ComponentProps } from "react";
+import { createPortal } from "react-dom";
 import {
   definePluginApp,
   experimental_showErrorToast,
+  experimental_usePluginId,
   experimental_useRpcMutation,
   experimental_useRpcQuery,
 } from "@get-bb/plugin-sdk/app";
@@ -25,10 +19,12 @@ import {
 import {
   SETTINGS_INLINE_SELECT_CLASS,
   SettingsList,
+  SettingsSection,
   SettingsListItem,
   SettingsListMessage,
 } from "@/components/ui/settings-section";
 import { rpcContract } from "./contract";
+import { FontPicker } from "./font-picker";
 import {
   BB_DEFAULTS,
   inRange,
@@ -102,57 +98,20 @@ function FontStyle() {
   return null;
 }
 
-const COMMON_FONTS: Record<Section, string[]> = {
-  interface: [
-    "Inter",
-    "SF Pro Text",
-    "Helvetica Neue",
-    "Segoe UI",
-    "Roboto",
-    "IBM Plex Sans",
-    "Source Sans 3",
-    "Geist",
-  ],
-  code: [
-    "JetBrains Mono",
-    "SF Mono",
-    "Menlo",
-    "Fira Code",
-    "Berkeley Mono",
-    "IBM Plex Mono",
-    "Cascadia Code",
-    "Geist Mono",
-    "Consolas",
-  ],
-};
-
-type LocalFontsWindow = Window & {
-  queryLocalFonts?: () => Promise<{ family: string }[]>;
-};
-
-// Chrome and bb desktop only; Safari and Firefox fall back to typing a name.
-const localFontsApi = () => (window as LocalFontsWindow).queryLocalFonts;
-
 // Typing a partial name would flash bb's fallback font on every keystroke, so
-// text applies on Enter or blur. Picking a datalist suggestion applies at once:
-// it arrives as a replacement, not as typing.
-const CommitInput = forwardRef<
-  HTMLInputElement,
-  { value: string; onCommit: (value: string) => void } & Omit<
-    ComponentProps<"input">,
-    "value" | "onChange"
-  >
->(function CommitInput({ value, onCommit, ...props }, ref) {
+// text applies on Enter or blur.
+function CommitInput({
+  value,
+  onCommit,
+  ...props
+}: { value: string; onCommit: (value: string) => void } & Omit<
+  ComponentProps<"input">,
+  "value" | "onChange"
+>) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
-  const commit = (next: string) => {
-    if (next.trim() !== value) onCommit(next.trim());
-  };
-  const onChange = (event: ChangeEvent<HTMLInputElement>) => {
-    setDraft(event.target.value);
-    const native = event.nativeEvent as InputEvent;
-    if (!native.inputType || native.inputType === "insertReplacementText")
-      commit(event.target.value);
+  const commit = () => {
+    if (draft.trim() !== value) onCommit(draft.trim());
   };
   return (
     <Input
@@ -160,67 +119,11 @@ const CommitInput = forwardRef<
       autoCorrect="off"
       autoCapitalize="off"
       {...props}
-      ref={ref}
       value={draft}
-      onChange={onChange}
-      onBlur={() => commit(draft)}
-      onKeyDown={(event) => event.key === "Enter" && commit(draft)}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => event.key === "Enter" && commit()}
     />
-  );
-});
-
-function FamilyInput({
-  section,
-  value,
-  onCommit,
-}: {
-  section: Section;
-  value: string;
-  onCommit: (value: string) => void;
-}) {
-  const listId = useId();
-  const input = useRef<HTMLInputElement>(null);
-  const [local, setLocal] = useState<string[]>([]);
-  const choose = async () => {
-    try {
-      const fonts = await localFontsApi()!();
-      setLocal([...new Set(fonts.map((font) => font.family))].sort());
-    } catch (error) {
-      return experimental_showErrorToast({
-        error,
-        fallbackMessage: "bb wasn't allowed to list your fonts. Type a name instead.",
-      });
-    }
-    input.current?.focus();
-    try {
-      input.current?.showPicker();
-    } catch {
-      // A permission prompt can use up the click's user activation; the list
-      // still opens on the next keystroke.
-    }
-  };
-  return (
-    <div className="flex items-center gap-2">
-      <CommitInput
-        ref={input}
-        list={listId}
-        value={value}
-        onCommit={onCommit}
-        placeholder="bb default"
-        aria-label={`${section === "code" ? "Code" : "Interface"} typeface`}
-        className="h-8 w-52"
-      />
-      <datalist id={listId}>
-        {(local.length ? local : COMMON_FONTS[section]).map((name) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
-      {localFontsApi() ? (
-        <Button variant="outline" size="sm" onClick={choose}>
-          Choose…
-        </Button>
-      ) : null}
-    </div>
   );
 }
 
@@ -322,12 +225,20 @@ function splitFallbacks(text: string): string[] | undefined {
   return names.length ? names : undefined;
 }
 
-function FaceSettings({ section }: { section: Section }) {
+function FaceSettings({
+  section,
+  title,
+  description,
+}: {
+  section: Section;
+  title: string;
+  description: string;
+}) {
   const settings = useFontSettings();
   const save = useSaveFontSettings();
   if (!settings)
     return (
-      <SettingsList>
+      <SettingsList title={title} description={description}>
         <SettingsListMessage>Loading font settings…</SettingsListMessage>
       </SettingsList>
     );
@@ -375,15 +286,16 @@ function FaceSettings({ section }: { section: Section }) {
     />
   );
   return (
-    <SettingsList>
+    <SettingsList title={title} description={description}>
       <SettingsListItem
         title="Typeface"
         description="Must be installed on each device you open bb on."
         control={
-          <FamilyInput
+          <FontPicker
             section={section}
-            value={face.family ?? ""}
-            onCommit={(family) => update({ family: family || undefined })}
+            value={face.family}
+            label={`${name} typeface`}
+            onChange={(family) => update({ family })}
           />
         }
       />
@@ -446,7 +358,7 @@ function RenderingSettings() {
   const save = useSaveFontSettings();
   if (!settings) return null;
   return (
-    <SettingsList>
+    <SettingsList title="Rendering">
       <SettingsListItem
         title="Font smoothing"
         description="Thinner, lighter text on macOS. Other systems ignore it."
@@ -463,23 +375,78 @@ function RenderingSettings() {
   );
 }
 
+function FontsSettings() {
+  return (
+    <div className="space-y-6">
+      <FaceSettings
+        section="interface"
+        title="Interface"
+        description="Menus, threads, messages and the rest of bb's text. Weight and line height also reach code unless Code sets its own."
+      />
+      <FaceSettings
+        section="code"
+        title="Code"
+        description="Code blocks, diffs and file previews. Inline code and paths take the typeface but keep their size."
+      />
+      <RenderingSettings />
+    </div>
+  );
+}
+
+// bb has no slot on its Appearance page, so the overlay adds a Fonts section
+// after bb's own Appearance section. bb's settings search scrolls to
+// section[data-settings-anchor], which makes that attribute the steadiest
+// hook on the page. If bb renames it or the route, the section just isn't
+// drawn there, and the plugin's own settings page still has every control.
+const APPEARANCE_PATH = "/settings/appearance";
+const APPEARANCE_ANCHOR = 'section[data-settings-anchor="Appearance"]';
+
+function AppearanceFonts() {
+  const pluginId = experimental_usePluginId();
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    let current: HTMLElement | null = null;
+    let frame = 0;
+    const sync = () => {
+      frame = 0;
+      const anchor = location.pathname.endsWith(APPEARANCE_PATH)
+        ? document.querySelector(APPEARANCE_ANCHOR)
+        : null;
+      if (anchor && current?.isConnected && current.previousElementSibling === anchor) return;
+      current?.remove();
+      current = null;
+      if (anchor) {
+        current = document.createElement("div");
+        // Plugin styles only apply inside an element marked with the plugin's id.
+        current.dataset.bbPluginRoot = "";
+        current.dataset.bbPlugin = pluginId;
+        anchor.after(current);
+      }
+      setHost(current);
+    };
+    // bb swaps pages without telling plugins; DOM changes are the only signal.
+    const observer = new MutationObserver(() => {
+      frame ||= requestAnimationFrame(sync);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    sync();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      current?.remove();
+    };
+  }, [pluginId]);
+  if (!host) return null;
+  return createPortal(
+    <SettingsSection title="Fonts" bodyClassName="rounded-none border-0 bg-transparent p-0">
+      <FontsSettings />
+    </SettingsSection>,
+    host,
+  );
+}
+
 export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "font-style", component: FontStyle });
-  app.slots.settingsSection({
-    id: "interface",
-    title: "Interface",
-    description: "Menus, threads, messages and the rest of bb's text. Weight and line height also reach code unless Code sets its own.",
-    component: () => <FaceSettings section="interface" />,
-  });
-  app.slots.settingsSection({
-    id: "code",
-    title: "Code",
-    description: "Code blocks, diffs and file previews. Inline code and paths take the typeface but keep their size.",
-    component: () => <FaceSettings section="code" />,
-  });
-  app.slots.settingsSection({
-    id: "rendering",
-    title: "Rendering",
-    component: RenderingSettings,
-  });
+  app.slots.experimental_appOverlay({ id: "appearance-fonts", component: AppearanceFonts });
+  app.slots.settingsSection({ id: "fonts", component: FontsSettings });
 });

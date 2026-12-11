@@ -21,7 +21,7 @@
     "skipLibCheck": false
   },
   "include": [
-    "server.ts", "contract.ts", "fonts.ts",
+    "server.ts", "contract.ts", "fonts.ts", "font-picker.tsx",
     "app.tsx",
     "components",
     "lib"
