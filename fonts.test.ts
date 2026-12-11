@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fontSettingsSchema, snapToStep, inRange, fontsCss, quoteFamily, type FontSettings } from "./fonts.ts";
+import { fontSettingsSchema, snapToStep, inRange, fontsCss, fixedClassRules, quoteFamily, type FontSettings } from "./fonts.ts";
 
 const css = (settings: Partial<FontSettings>) =>
   fontsCss({ interface: {}, code: {}, ...settings });
@@ -122,7 +122,7 @@ test("interface size scales bb's text tokens only, never the root font size", ()
   assert.doesNotMatch(out, /^:root:root \{[^}]*--text-sm--line-height/);
   // Phones keep bb's larger sizes, scaled the same way.
   assert.match(out, /@media \(width<=767px\) and \(pointer:coarse\) \{\n:root:root \{[^}]*--text-sm: 1.298rem;/);
-  assert.match(out, /:root \.text-\\\[13px\\\] \{\n  font-size: 18px;/);
+  assert.match(out, /:root \.text-\\\[13px\\\][^{]* \{\n  font-size: 18px;/);
 });
 
 test("a chosen line height replaces bb's fixed ones rather than being scaled", () => {
@@ -140,4 +140,20 @@ test("an interface size above the cap, saved under the old limit, draws at the c
 test("a set interface size keeps the composer hint on one line; bb's default size leaves it alone", () => {
   assert.match(css({ interface: { size: 18 } }), /is-editor-empty:first-child::before \{[^}]*white-space: nowrap;/);
   assert.doesNotMatch(css({ interface: { family: "Inter" } }), /is-editor-empty/);
+});
+
+test("fallbacks without a typeface leave bb's own font alone", () => {
+  // e.g. "Inter, system-ui" pasted, then bb default picked: the fallbacks stay saved but unused.
+  assert.equal(css({ interface: { fallbacks: ["system-ui"] } }), "");
+  assert.match(css({ interface: { family: "Inter", fallbacks: ["system-ui"] } }), /--font-sans: "Inter", system-ui, sans-serif;/);
+});
+
+test("bb's own size emits nothing", () => {
+  assert.equal(css({ interface: { size: 13 } }), "");
+});
+
+test("fixed-class overrides skip elements that carry a responsive variant", () => {
+  const out = fixedClassRules(1.5);
+  assert.match(out, /:root \.leading-5:not\(\[class\*=":leading-"\]\) \{[^}]*line-height: 1.875rem;/);
+  assert.match(out, /:root \.text-\\\[11px\\\]:not\(\[class\*=":text-2xs"\]\)[^{]*:not\(\[class\*=":text-\["\]\) \{\n  font-size: 16.5px;/);
 });

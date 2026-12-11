@@ -55,7 +55,7 @@ export const EMPTY_SETTINGS: FontSettings = { interface: {}, code: {} };
 
 const GENERIC = { interface: "sans-serif", code: "monospace" } as const;
 
-const GENERIC_FAMILIES = new Set([
+export const GENERIC_FAMILIES = new Set([
   "serif",
   "sans-serif",
   "monospace",
@@ -102,7 +102,10 @@ export function parseTypeface(text: string): Pick<Face, "family" | "fallbacks"> 
 
 // Generic families (system-ui, ui-monospace) are keywords: quoted they stop
 // meaning the system font, so they stay bare and in the order given.
+// Fallbacks follow the chosen typeface; without one they would replace bb's
+// own font, so they only apply once a typeface is set.
 export function fontStack(section: Section, face: Face): string | null {
+  if (!face.family) return null;
   const names = [face.family, ...(face.fallbacks ?? [])]
     .map((name) => (name ? unquote(name) : ""))
     .filter(Boolean);
@@ -185,7 +188,8 @@ const BB_TEXT_PHONE: TextScale = {
   sm: [0.9375, 1.375],
   base: [1, 1.5],
 };
-// Text bb sizes with arbitrary values instead of tokens, in px.
+// Text bb sizes with arbitrary values instead of tokens, in px (bb 0.51's app,
+// none with a size variant).
 const BB_FIXED_TEXT: [string, number][] = [
   [".text-\\[9px\\]", 9],
   [".text-\\[10px\\]", 10],
@@ -194,7 +198,8 @@ const BB_FIXED_TEXT: [string, number][] = [
   [".text-\\[0\\.8rem\\]", 12.8],
 ];
 
-// bb's fixed line heights (Tailwind leading-N, in rem). They followed the
+// bb's fixed line heights (Tailwind leading-N, in rem; bb 0.51 uses 4 to 6,
+// a bundled plugin 3.5). They followed the
 // root font size before and must follow the text now, or a bigger line no
 // longer fits and truncated labels cut off their descenders. --tw-leading is
 // set too because text-* utilities read it ahead of their own line height.
@@ -208,10 +213,30 @@ const BB_FIXED_LEADING: [string, number][] = [
 // The composer's hint is a zero-height overlay (Tiptap's placeholder). Bigger
 // text wraps it past the composer's fixed minimum height, where it is cut, so
 // it is laid over the empty line as one line that ends in an ellipsis.
-const COMPOSER_HINT = ":root .ProseMirror p.is-editor-empty:first-child";
+const COMPOSER_HINT = ":root [data-promptbox] .ProseMirror p.is-editor-empty:first-child";
 
-// Exported for tests.
-export function textTokens(
+// These overrides are unlayered and outrank Tailwind utilities, so an element
+// that also carries a responsive variant (md:leading-8, max-md:text-xs) is
+// left to bb: otherwise the override would beat the variant at every width.
+const SIZE_VARIANTS = ["2xs", "xs", "sm", "base", "lg", "xl", "2xl", "["]
+  .map((size) => `:not([class*=":text-${size}"])`)
+  .join("");
+export function fixedClassRules(scale: number): string {
+  return (
+    BB_FIXED_TEXT.map(([cls, px]) =>
+      rule(`:root ${cls}${SIZE_VARIANTS}`, [`font-size: ${round(px * scale)}px;`]),
+    ).join("") +
+    BB_FIXED_LEADING.map(([cls, rem]) => {
+      const height = `${round(rem * scale)}rem`;
+      return rule(`:root ${cls}:not([class*=":leading-"])`, [
+        `--tw-leading: ${height};`,
+        `line-height: ${height};`,
+      ]);
+    }).join("")
+  );
+}
+
+function textTokens(
   table: TextScale,
   scale: number | undefined,
   lineHeight: number | undefined,
@@ -253,8 +278,9 @@ export function fontsCss(settings: FontSettings): string {
   if (codeStack)
     root.push(`--font-mono: ${codeStack};`, `--diffs-font-family: ${codeStack};`);
 
+  // bb's own size needs no overrides at all.
   const scale =
-    ui.size === undefined
+    ui.size === undefined || ui.size === BB_DEFAULTS.interface
       ? undefined
       : Math.min(ui.size, INTERFACE_SIZE_MAX) / BB_DEFAULTS.interface;
   const ratio = ui.lineHeight === undefined ? undefined : round(ui.lineHeight / 100);
@@ -264,11 +290,7 @@ export function fontsCss(settings: FontSettings): string {
   const fixed =
     scale === undefined
       ? ""
-      : BB_FIXED_TEXT.map(([cls, px]) => rule(`:root ${cls}`, [`font-size: ${round(px * scale)}px;`])).join("") +
-        BB_FIXED_LEADING.map(([cls, rem]) => {
-          const height = `${round(rem * scale)}rem`;
-          return rule(`:root ${cls}`, [`--tw-leading: ${height};`, `line-height: ${height};`]);
-        }).join("") +
+      : fixedClassRules(scale) +
         rule(COMPOSER_HINT, ["position: relative;"]) +
         rule(`${COMPOSER_HINT}::before`, [
           "position: absolute;",

@@ -22,7 +22,7 @@
     "skipLibCheck": false
   },
   "include": [
-    "server.ts", "contract.ts", "fonts.ts", "font-picker.tsx", "picker-rows.ts",
+    "server.ts", "contract.ts", "fonts.ts", "font-picker.tsx", "picker-rows.ts", "fonts.test.ts", "picker-rows.test.ts",
     "app.tsx",
     "components",
     "lib"

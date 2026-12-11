@@ -1,4 +1,4 @@
-import { parseTypeface } from "./fonts.ts";
+import { GENERIC_FAMILIES, parseTypeface } from "./fonts.ts";
 
 export type Row = { kind: "default" } | { kind: "font"; name: string } | { kind: "typed"; text: string };
 
@@ -25,7 +25,9 @@ export function pickerRows({
     return [{ kind: "default" }, ...options.map((name) => ({ kind: "font", name }) as const)];
   const fonts = matches.map((name) => ({ kind: "font", name }) as const);
   const typedRow = { kind: "typed", text: typed } as const;
-  if (fallbacks) return [typedRow, ...fonts];
+  // A stack, or a generic family (serif, system-ui) that must not become the
+  // installed font whose name contains it.
+  if (fallbacks || GENERIC_FAMILIES.has(family.toLowerCase())) return [typedRow, ...fonts];
   const exact = options.find((name) => name.toLowerCase() === family.toLowerCase());
   if (exact)
     return [{ kind: "font", name: exact }, ...fonts.filter((row) => row.name !== exact)];

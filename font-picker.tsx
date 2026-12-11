@@ -129,6 +129,8 @@ export function FontPicker({
   );
 }
 
+const keyOf = (row: Row) => (row.kind === "font" ? `font:${row.name}` : row.kind);
+
 const isCurrent = (row: Row, current: string | undefined) =>
   row.kind === "default" ? !current : row.kind === "font" && row.name === current;
 
@@ -168,17 +170,15 @@ function FontSearch({
     ? experimental_searchPickerOptions({ options, query: term, getLabel: (name) => name })
     : [];
   const rows = pickerRows({ query, options, matches, hasLocalList });
-  const startIndex = () => (term ? 0 : Math.max(0, rows.findIndex((row) => isCurrent(row, current))));
+  const startIndex = term ? 0 : Math.max(0, rows.findIndex((row) => isCurrent(row, current)));
 
-  const [active, setActive] = useState(startIndex);
-  // This computer's fonts arrive after opening and reorder the rows, so the
-  // highlight moves back to the saved font rather than onto whatever row
-  // now sits at the old index.
-  const [shownFonts, setShownFonts] = useState(fonts);
-  if (shownFonts !== fonts) {
-    setShownFonts(fonts);
-    setActive(startIndex());
-  }
+  // The highlight is held by row, not position: this computer's fonts arrive
+  // after opening and reorder the list. A row that is gone falls back to the
+  // saved font (or the top match while searching).
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const kept = activeKey === null ? -1 : rows.findIndex((row) => keyOf(row) === activeKey);
+  const active = kept >= 0 ? kept : startIndex;
+  const setActive = (index: number) => setActiveKey(rows[index] ? keyOf(rows[index]) : null);
   // Radix limits the popover's height only once it has positioned it, which
   // can take a few frames, and a scroll made before then is lost. So the list
   // re-centres on the saved font each time its height settles, until the
@@ -191,6 +191,7 @@ function FontSearch({
     const element = list.current;
     if (!element) return;
     const index = active;
+    if (touched.current) reveal(element, index, kept < 0);
     const observer = new ResizeObserver(() => {
       if (!touched.current) reveal(element, index, true);
     });
@@ -237,7 +238,7 @@ function FontSearch({
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
-          setActive(0);
+          setActiveKey(null);
           if (list.current) list.current.scrollTop = 0;
         }}
         onKeyDown={onKeyDown}
@@ -271,7 +272,7 @@ function FontSearch({
       >
         {rows.map((row, index) => (
           <FontRow
-            key={row.kind === "default" ? "" : row.kind === "font" ? `font:${row.name}` : "typed"}
+            key={keyOf(row)}
             id={optionId(index)}
             index={index}
             kind={row.kind}
@@ -309,7 +310,7 @@ const FontRow = memo(function FontRow({
       className={cn(
         // Off-screen rows skip layout, so the hundreds of fonts a Mac
         // has load as they scroll into view, not all when it opens.
-        "relative cursor-default select-none truncate rounded-sm py-1.5 pl-2 pr-8 text-sm [content-visibility:auto] [contain-intrinsic-size:auto_2rem]",
+        "relative cursor-default select-none truncate rounded-sm py-1.5 pl-2 pr-8 text-sm [content-visibility:auto] [contain-intrinsic-size:auto_1lh]",
         active && "bg-state-hover text-foreground",
         kind !== "font" && "text-muted-foreground",
       )}

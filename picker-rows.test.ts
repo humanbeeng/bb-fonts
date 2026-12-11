@@ -55,3 +55,8 @@ test("a single name leaves the fallbacks alone, and blank input clears the typef
   assert.deepEqual(parseTypeface(' "Inter" '), { family: "Inter" });
   assert.deepEqual(parseTypeface(" , "), { family: undefined });
 });
+
+test("a generic family is taken as typed, not as an installed font containing it", () => {
+  const rows = pickerRows({ query: "serif", options: ["PT Serif", "Inter"], matches: ["PT Serif"], hasLocalList: true });
+  assert.deepEqual(rows[0], { kind: "typed", text: "serif" });
+});

@@ -306,7 +306,7 @@ function FaceSettings({
       />
       <SettingsListItem
         title="Fallback fonts"
-        description={`Used in order when a character or the typeface is missing. Separate with commas; ${section === "code" ? "monospace" : "sans-serif"} always comes last.`}
+        description={`Used after the typeface, in order, when it's missing or lacks a character. Separate with commas; ${section === "code" ? "monospace" : "sans-serif"} always comes last.`}
         control={
           <CommitInput
             value={face.fallbacks?.join(", ") ?? ""}
@@ -420,7 +420,8 @@ function AppearanceFonts() {
     // Plugin styles only apply inside an element marked with the plugin's id.
     section.dataset.bbPluginRoot = "";
     section.dataset.bbPlugin = pluginId;
-    // Other plugins (Motion) find this to place their section after it.
+    // Plugins that add their own Appearance section (Motion) place it after
+    // every [data-plugin-section] that follows the anchor, so Fonts stays first.
     section.dataset.pluginSection = "fonts";
     let frame = 0;
     const sync = () => {
