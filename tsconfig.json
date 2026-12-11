@@ -18,10 +18,11 @@
       ]
     },
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": false
   },
   "include": [
-    "server.ts", "contract.ts", "fonts.ts", "font-picker.tsx",
+    "server.ts", "contract.ts", "fonts.ts", "font-picker.tsx", "picker-rows.ts",
     "app.tsx",
     "components",
     "lib"

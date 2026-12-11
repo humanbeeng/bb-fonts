@@ -85,8 +85,19 @@ export function quoteFamily(name: string): string {
 
 // People paste names straight from CSS ('SF Mono', "Fira Code"); kept, the
 // quotes would become part of a family name no font has.
-function unquote(name: string): string {
+export function unquote(name: string): string {
   return name.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+}
+
+export function splitNames(text: string): string[] {
+  return text.split(",").map(unquote).filter(Boolean);
+}
+
+// A pasted CSS stack ("Inter, system-ui") would otherwise be saved as one
+// family name that no font has.
+export function parseTypeface(text: string): Pick<Face, "family" | "fallbacks"> {
+  const [family, ...fallbacks] = splitNames(text);
+  return fallbacks.length ? { family, fallbacks } : { family };
 }
 
 // Generic families (system-ui, ui-monospace) are keywords: quoted they stop

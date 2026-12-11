@@ -29,6 +29,7 @@ import {
   BB_DEFAULTS,
   inRange,
   snapToStep,
+  splitNames,
   fontSettingsSchema,
   fontsCss,
   LIMITS,
@@ -218,10 +219,7 @@ const PREVIEW: Record<Section, string> = {
 };
 
 function splitFallbacks(text: string): string[] | undefined {
-  const names = text
-    .split(",")
-    .map((name) => name.trim())
-    .filter(Boolean);
+  const names = splitNames(text);
   return names.length ? names : undefined;
 }
 
@@ -295,7 +293,7 @@ function FaceSettings({
             section={section}
             value={face.family}
             label={`${name} typeface`}
-            onChange={(family) => update({ family })}
+            onChange={update}
           />
         }
       />

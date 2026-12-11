@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { experimental_searchPickerOptions } from "@get-bb/plugin-sdk/app";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
+import { usePointerCoarse } from "@/components/ui/hooks/use-pointer-coarse";
+import { isNonImeKey } from "@/lib/ime-keyboard";
 import { cn } from "@/lib/utils";
-import { quoteFamily, type Section } from "./fonts";
+import { parseTypeface, quoteFamily, unquote, type Face, type Section } from "./fonts";
+import { pickerRows, type Row } from "./picker-rows";
 
 const COMMON_FONTS: Record<Section, string[]> = {
   interface: [
@@ -34,8 +38,9 @@ type LocalFontsWindow = Window & {
   queryLocalFonts?: () => Promise<{ family: string }[]>;
 };
 
-// One list per window: the permission prompt and the scan happen once, and
-// both pickers share them.
+// Shared by both pickers in a window. A scan that found fonts is kept; an
+// empty or failed one is dropped so the next open asks again, because it
+// usually means access wasn't granted yet.
 let localFonts: Promise<string[]> | undefined;
 
 // Chrome and bb desktop only. Elsewhere, or when access is refused, the
@@ -43,8 +48,6 @@ let localFonts: Promise<string[]> | undefined;
 function loadLocalFonts(): Promise<string[]> {
   const query = (window as LocalFontsWindow).queryLocalFonts;
   if (!query) return Promise.resolve([]);
-  // An empty or failed answer usually means access wasn't granted yet, so
-  // the next open asks again instead of keeping the empty list.
   localFonts ??= query()
     .then((fonts) => [...new Set(fonts.map((font) => font.family))].sort())
     .catch(() => [])
@@ -57,9 +60,9 @@ function loadLocalFonts(): Promise<string[]> {
 
 // A name that isn't installed falls back to bb's own font, not the browser's
 // serif default, so the row stays readable.
-const faceOf = (name: string) => `${quoteFamily(name)}, var(--font-sans)`;
+const faceOf = (name: string) => `${quoteFamily(unquote(name))}, var(--font-sans)`;
 
-type Row = { kind: "default" } | { kind: "font"; name: string } | { kind: "typed"; name: string };
+type Typeface = Pick<Face, "family" | "fallbacks">;
 
 export function FontPicker({
   section,
@@ -70,132 +73,231 @@ export function FontPicker({
   section: Section;
   value: string | undefined;
   label: string;
-  onChange: (family: string | undefined) => void;
+  onChange: (typeface: Typeface) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const [opens, setOpens] = useState(0);
   const [fonts, setFonts] = useState<string[]>(COMMON_FONTS[section]);
-  const [active, setActive] = useState(0);
-  const search = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const compact = useIsCompactViewport();
+  const current = value ? unquote(value) : undefined;
 
   // The trigger click is the user gesture queryLocalFonts needs.
   const onOpenChange = (next: boolean) => {
     setOpen(next);
-    setQuery("");
-    if (next)
-      void loadLocalFonts().then((local) => {
-        if (local.length) setFonts(local);
-      });
-  };
-
-  const typed = query.trim();
-  const matches = typed
-    ? experimental_searchPickerOptions({ options: fonts, query: typed, getLabel: (name) => name })
-    : fonts;
-  // The typed row comes last so Enter after "helv" picks Helvetica, not "helv".
-  const rows: Row[] = [
-    ...(typed ? [] : [{ kind: "default" } as const]),
-    ...matches.map((name) => ({ kind: "font", name }) as const),
-    ...(typed && !matches.some((name) => name.toLowerCase() === typed.toLowerCase())
-      ? [{ kind: "typed", name: typed } as const]
-      : []),
-  ];
-
-  useEffect(() => setActive(0), [query]);
-  useEffect(() => {
-    list.current
-      ?.querySelector(`[data-index="${active}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [active]);
-
-  const choose = (row: Row | undefined) => {
-    if (!row) return;
-    onChange(row.kind === "default" ? undefined : row.name);
-    onOpenChange(false);
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((index) => Math.min(rows.length - 1, Math.max(0, index + step)));
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      choose(rows[active]);
-    }
+    if (!next) return;
+    setOpens((count) => count + 1);
+    void loadLocalFonts().then((local) => {
+      if (local.length) setFonts(local);
+    });
   };
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        aria-label={label}
+        aria-label={`${label}: ${current ?? "bb default"}`}
         className="flex h-8 w-56 items-center justify-between gap-2 rounded-md border border-input bg-transparent px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
       >
         <span
-          className={cn("truncate", !value && "text-muted-foreground")}
-          style={value ? { fontFamily: faceOf(value) } : undefined}
+          className={cn("truncate", !current && "text-muted-foreground")}
+          style={current ? { fontFamily: faceOf(current) } : undefined}
         >
-          {value ?? "bb default"}
+          {current ?? "bb default"}
         </span>
         <Icon name="ChevronDown" className="size-4 shrink-0 opacity-50" aria-hidden />
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        autoFocusRef={search}
         mobileTitle={label}
-        className="flex w-72 flex-col gap-2 p-2 max-h-[min(24rem,var(--radix-popover-content-available-height))]"
+        // The drawer names itself from mobileTitle; there this is a plain div.
+        aria-label={compact ? undefined : label}
+        className="flex flex-col gap-2 md:w-72 md:p-2 max-h-[min(24rem,var(--radix-popover-content-available-height,24rem))]"
       >
-        <Input
-          ref={search}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Search or type a font name"
-          aria-label={`Search ${label.toLowerCase()}`}
-          aria-controls={`${section}-fonts`}
-          aria-activedescendant={`${section}-font-${active}`}
-          spellCheck={false}
-          autoCorrect="off"
-          autoCapitalize="off"
-          className="h-8"
+        {/* A new key per open starts each search fresh: empty, on the saved font. */}
+        <FontSearch
+          key={opens}
+          label={label}
+          current={current}
+          fonts={fonts}
+          hasLocalList={fonts !== COMMON_FONTS[section]}
+          onChoose={(typeface) => {
+            onChange(typeface);
+            onOpenChange(false);
+          }}
         />
-        <div
-          ref={list}
-          id={`${section}-fonts`}
-          role="listbox"
-          aria-label={label}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-        >
-          {rows.map((row, index) => (
-            <div
-              key={row.kind === "default" ? "" : `${row.kind}:${row.name}`}
-              id={`${section}-font-${index}`}
-              data-index={index}
-              role="option"
-              aria-selected={index === active}
-              onPointerMove={() => setActive(index)}
-              onClick={() => choose(row)}
-              className={cn(
-                // Off-screen rows skip layout, so the hundreds of fonts a Mac
-                // has load as they scroll into view, not all when it opens.
-                "relative cursor-default select-none truncate rounded-sm py-1.5 pl-2 pr-8 text-sm [content-visibility:auto] [contain-intrinsic-size:auto_2rem]",
-                index === active && "bg-state-hover text-foreground",
-                row.kind !== "font" && "text-muted-foreground",
-              )}
-              style={row.kind === "font" ? { fontFamily: faceOf(row.name) } : undefined}
-            >
-              {row.kind === "default"
-                ? "bb default"
-                : row.kind === "typed"
-                  ? `Use “${row.name}”`
-                  : row.name}
-              {(row.kind === "default" ? !value : row.kind === "font" && row.name === value) ? (
-                <Icon name="Check" className="absolute right-2 top-1/2 size-4 -translate-y-1/2" aria-hidden />
-              ) : null}
-            </div>
-          ))}
-        </div>
       </PopoverContent>
     </Popover>
   );
 }
+
+const isCurrent = (row: Row, current: string | undefined) =>
+  row.kind === "default" ? !current : row.kind === "font" && row.name === current;
+
+// Moves only the list, never the page behind the popover or drawer.
+function reveal(list: HTMLElement | null, index: number, center = false) {
+  const row = list?.querySelector<HTMLElement>(`[data-index="${index}"]`);
+  if (!list || !row) return;
+  const top = row.offsetTop;
+  const bottom = top + row.offsetHeight;
+  if (center) list.scrollTop = top - (list.clientHeight - row.offsetHeight) / 2;
+  else if (top < list.scrollTop) list.scrollTop = top;
+  else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+}
+
+function FontSearch({
+  label,
+  current,
+  fonts,
+  hasLocalList,
+  onChoose,
+}: {
+  label: string;
+  current: string | undefined;
+  fonts: string[];
+  hasLocalList: boolean;
+  onChoose: (typeface: Typeface) => void;
+}) {
+  const id = useId();
+  const coarse = usePointerCoarse();
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+
+  const options = current && !fonts.includes(current) ? [current, ...fonts] : fonts;
+  const term = parseTypeface(query).family;
+  const matches = term
+    ? experimental_searchPickerOptions({ options, query: term, getLabel: (name) => name })
+    : [];
+  const rows = pickerRows({ query, options, matches, hasLocalList });
+  const startIndex = () => (term ? 0 : Math.max(0, rows.findIndex((row) => isCurrent(row, current))));
+
+  const [active, setActive] = useState(startIndex);
+  // This computer's fonts arrive after opening and reorder the rows, so the
+  // highlight moves back to the saved font rather than onto whatever row
+  // now sits at the old index.
+  const [shownFonts, setShownFonts] = useState(fonts);
+  if (shownFonts !== fonts) {
+    setShownFonts(fonts);
+    setActive(startIndex());
+  }
+  useEffect(() => reveal(list.current, active, true), [fonts]);
+
+  // The drawer focuses its own panel when it opens, so focus waits a frame.
+  // Touch screens skip it so the keyboard doesn't cover the list.
+  useEffect(() => {
+    if (coarse) return;
+    const frame = requestAnimationFrame(() => search.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [coarse]);
+
+  const choose = (row: Row | undefined) => {
+    if (!row) return;
+    if (row.kind === "default") onChoose({ family: undefined });
+    else if (row.kind === "font") onChoose({ family: row.name });
+    else onChoose(parseTypeface(row.text));
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = Math.min(rows.length - 1, Math.max(0, active + (event.key === "ArrowDown" ? 1 : -1)));
+      setActive(next);
+      reveal(list.current, next);
+    } else if (isNonImeKey(event, "Enter")) {
+      event.preventDefault();
+      choose(rows[active]);
+    }
+  };
+  const rowIndex = (event: MouseEvent) => {
+    const row = (event.target as Element).closest<HTMLElement>("[data-index]");
+    return row ? Number(row.dataset.index) : undefined;
+  };
+  const optionId = (index: number) => `${id}-option-${index}`;
+
+  return (
+    <>
+      <Input
+        ref={search}
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setActive(0);
+          if (list.current) list.current.scrollTop = 0;
+        }}
+        onKeyDown={onKeyDown}
+        placeholder="Search or type a font name"
+        role="combobox"
+        aria-label={`Search ${label.toLowerCase()}`}
+        aria-expanded
+        aria-controls={`${id}-list`}
+        aria-autocomplete="list"
+        aria-activedescendant={rows.length ? optionId(active) : undefined}
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
+        className="h-8 shrink-0"
+      />
+      <div
+        ref={list}
+        id={`${id}-list`}
+        role="listbox"
+        aria-label={label}
+        // Handled here, not per row, so hovering re-renders two rows, not all.
+        onPointerMove={(event) => {
+          const index = rowIndex(event);
+          if (index !== undefined) setActive(index);
+        }}
+        onClick={(event) => choose(rows[rowIndex(event) ?? -1])}
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        {rows.map((row, index) => (
+          <FontRow
+            key={row.kind === "default" ? "" : row.kind === "font" ? `font:${row.name}` : "typed"}
+            id={optionId(index)}
+            index={index}
+            kind={row.kind}
+            text={row.kind === "font" ? row.name : row.kind === "typed" ? row.text : ""}
+            active={index === active}
+            selected={isCurrent(row, current)}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
+const FontRow = memo(function FontRow({
+  id,
+  index,
+  kind,
+  text,
+  active,
+  selected,
+}: {
+  id: string;
+  index: number;
+  kind: Row["kind"];
+  text: string;
+  active: boolean;
+  selected: boolean;
+}) {
+  return (
+    <div
+      id={id}
+      data-index={index}
+      role="option"
+      aria-selected={active}
+      className={cn(
+        // Off-screen rows skip layout, so the hundreds of fonts a Mac
+        // has load as they scroll into view, not all when it opens.
+        "relative cursor-default select-none truncate rounded-sm py-1.5 pl-2 pr-8 text-sm [content-visibility:auto] [contain-intrinsic-size:auto_2rem]",
+        active && "bg-state-hover text-foreground",
+        kind !== "font" && "text-muted-foreground",
+      )}
+      style={kind === "font" ? { fontFamily: faceOf(text) } : undefined}
+    >
+      {kind === "default" ? "bb default" : kind === "typed" ? `Use “${text}”` : text}
+      {selected ? (
+        <Icon name="Check" className="absolute right-2 top-1/2 size-4 -translate-y-1/2" aria-hidden />
+      ) : null}
+    </div>
+  );
+});
