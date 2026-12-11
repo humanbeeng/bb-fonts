@@ -136,3 +136,8 @@ test("an interface size above the cap, saved under the old limit, draws at the c
   assert.match(css({ interface: { size: 32 } }), /--text-sm: 1.313rem;/);
   assert.ok(fontSettingsSchema.safeParse({ interface: { size: 24 } }).success);
 });
+
+test("a set interface size keeps the composer hint on one line; bb's default size leaves it alone", () => {
+  assert.match(css({ interface: { size: 18 } }), /is-editor-empty:first-child::before \{[^}]*white-space: nowrap;/);
+  assert.doesNotMatch(css({ interface: { family: "Inter" } }), /is-editor-empty/);
+});

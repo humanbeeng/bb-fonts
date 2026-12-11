@@ -205,6 +205,11 @@ const BB_FIXED_LEADING: [string, number][] = [
   [".leading-6", 1.5],
 ];
 
+// The composer's hint is a zero-height overlay (Tiptap's placeholder). Bigger
+// text wraps it past the composer's fixed minimum height, where it is cut, so
+// it is laid over the empty line as one line that ends in an ellipsis.
+const COMPOSER_HINT = ":root .ProseMirror p.is-editor-empty:first-child";
+
 // Exported for tests.
 export function textTokens(
   table: TextScale,
@@ -263,7 +268,18 @@ export function fontsCss(settings: FontSettings): string {
         BB_FIXED_LEADING.map(([cls, rem]) => {
           const height = `${round(rem * scale)}rem`;
           return rule(`:root ${cls}`, [`--tw-leading: ${height};`, `line-height: ${height};`]);
-        }).join("");
+        }).join("") +
+        rule(COMPOSER_HINT, ["position: relative;"]) +
+        rule(`${COMPOSER_HINT}::before`, [
+          "position: absolute;",
+          "inset-inline: 0;",
+          "top: 0;",
+          "float: none;",
+          "height: auto;",
+          "white-space: nowrap;",
+          "overflow: hidden;",
+          "text-overflow: ellipsis;",
+        ]);
   if (settings.smoothing !== undefined)
     body.push(
       `-webkit-font-smoothing: ${settings.smoothing ? "antialiased" : "auto"};`,
