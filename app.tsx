@@ -27,6 +27,10 @@ import { rpcContract } from "./contract";
 import { FontPicker } from "./font-picker";
 import {
   BB_DEFAULTS,
+  DEVICE_LABELS,
+  DEVICES,
+  detectDevice,
+  fontsFor,
   INTERFACE_SIZE_MAX,
   inRange,
   snapToStep,
@@ -34,19 +38,24 @@ import {
   fontSettingsSchema,
   fontsCss,
   LIMITS,
+  type Device,
+  type DeviceFonts,
   type Face,
   type FontSettings,
   type NumericField,
   type Section,
 } from "./fonts";
 
-// Each save sends the whole settings object. Two saves in the same task (a
-// script clicking both Reset buttons) would each build on the same render, and
-// the second would undo the first, so saves build on the newest settings this
-// window has seen or sent instead. Separate human clicks re-render in between.
-let latest: FontSettings | undefined;
+const THIS_DEVICE = detectDevice(navigator);
 
-function useFontSettings() {
+// Each save sends a device's whole settings object. Two saves in the same task
+// (a script clicking both Reset buttons) would each build on the same render,
+// and the second would undo the first, so saves build on the newest settings
+// this window has seen or sent instead. Separate human clicks re-render in
+// between.
+let latest: DeviceFonts | undefined;
+
+function useDeviceFonts() {
   const data = experimental_useRpcQuery({
     contract: rpcContract,
     method: "get",
@@ -56,18 +65,39 @@ function useFontSettings() {
   return data;
 }
 
-function useSaveFontSettings() {
+function withDevice(all: DeviceFonts, device: Device, settings: FontSettings | null): DeviceFonts {
+  const next = { ...all };
+  if (settings) next[device] = settings;
+  else if (device !== "desktop") delete next[device];
+  return next;
+}
+
+function useSaveFontSettings(device: Device) {
   const { mutate } = experimental_useRpcMutation({
     contract: rpcContract,
     method: "set",
     // The prediction is what makes the change show at once in every control
     // and in the overlay's <style>, before the server round trip.
-    optimistic: (next, cache) =>
-      cache.update("get", null, () => fontSettingsSchema.parse(next)),
+    optimistic: (input, cache) =>
+      cache.update("get", null, (current) =>
+        withDevice(
+          current,
+          input.device,
+          input.settings && fontSettingsSchema.parse(input.settings),
+        ),
+      ),
   });
-  return (change: (current: FontSettings) => FontSettings) => {
+  const send = (settings: FontSettings | null) => {
     if (!latest) return;
-    const parsed = fontSettingsSchema.safeParse(change(latest));
+    latest = withDevice(latest, device, settings);
+    mutate({ device, settings }).catch((error: unknown) =>
+      experimental_showErrorToast({ error, fallbackMessage: "Couldn't save fonts" }),
+    );
+  };
+  // A device without its own record starts from Desktop's values.
+  const save = (change: (current: FontSettings) => FontSettings) => {
+    if (!latest) return;
+    const parsed = fontSettingsSchema.safeParse(change(fontsFor(latest, device)));
     if (!parsed.success)
       return experimental_showErrorToast({
         error: parsed.error,
@@ -75,20 +105,17 @@ function useSaveFontSettings() {
       });
     // RPC input must be JSON, which has no undefined; bb rejects the whole
     // call otherwise. A missing key already means "bb default".
-    const next: FontSettings = JSON.parse(JSON.stringify(parsed.data));
-    latest = next;
-    mutate(next).catch((error: unknown) =>
-      experimental_showErrorToast({ error, fallbackMessage: "Couldn't save fonts" }),
-    );
+    send(JSON.parse(JSON.stringify(parsed.data)));
   };
+  return { save, followDesktop: () => send(null) };
 }
 
 // One <style> per bb window. Content scripts get no React context, so they
 // cannot read the saved settings or hear the server's invalidation; the app
 // overlay is the app-wide React owner that can.
 function FontStyle() {
-  const settings = useFontSettings();
-  const css = settings ? fontsCss(settings) : "";
+  const all = useDeviceFonts();
+  const css = all ? fontsCss(fontsFor(all, THIS_DEVICE)) : "";
   useEffect(() => {
     if (!css) return;
     const style = document.createElement("style");
@@ -227,23 +254,25 @@ function splitFallbacks(text: string): string[] | undefined {
 }
 
 function FaceSettings({
+  device,
   section,
   title,
   description,
 }: {
+  device: Device;
   section: Section;
   title: string;
   description: string;
 }) {
-  const settings = useFontSettings();
-  const save = useSaveFontSettings();
-  if (!settings)
+  const all = useDeviceFonts();
+  const { save } = useSaveFontSettings(device);
+  if (!all)
     return (
       <SettingsList title={title} description={description}>
         <SettingsListMessage>Loading font settings…</SettingsListMessage>
       </SettingsList>
     );
-  const face = settings[section];
+  const face = fontsFor(all, device)[section];
   const name = section === "code" ? "Code" : "Interface";
   const update = (patch: Partial<Face>) =>
     save((current) => ({ ...current, [section]: { ...current[section], ...patch } }));
@@ -364,10 +393,10 @@ function FaceSettings({
   );
 }
 
-function RenderingSettings() {
-  const settings = useFontSettings();
-  const save = useSaveFontSettings();
-  if (!settings) return null;
+function RenderingSettings({ device }: { device: Device }) {
+  const all = useDeviceFonts();
+  const { save } = useSaveFontSettings(device);
+  if (!all) return null;
   return (
     <SettingsList title="Rendering">
       <SettingsListItem
@@ -375,7 +404,7 @@ function RenderingSettings() {
         description="Thinner, lighter text on macOS. Other systems ignore it."
         control={
           <TristateSelect
-            value={settings.smoothing}
+            value={fontsFor(all, device).smoothing}
             labels={ON_OFF}
             label="Font smoothing"
             onChange={(smoothing) => save((current) => ({ ...current, smoothing }))}
@@ -386,20 +415,82 @@ function RenderingSettings() {
   );
 }
 
+const ON_THIS_DEVICE: Record<Device, string> = {
+  desktop: "You're on a desktop.",
+  ipad: "You're on an iPad.",
+  phone: "You're on a phone.",
+};
+
+function DeviceSettings({
+  device,
+  onDeviceChange,
+}: {
+  device: Device;
+  onDeviceChange: (device: Device) => void;
+}) {
+  const all = useDeviceFonts();
+  const { followDesktop } = useSaveFontSettings(device);
+  const label = DEVICE_LABELS[device];
+  const ownFonts = Boolean(all?.[device]);
+  return (
+    <SettingsList title="Device">
+      <SettingsListItem
+        title="Fonts for"
+        description={`Desktop, iPad and phone each keep their own fonts. ${ON_THIS_DEVICE[THIS_DEVICE]}`}
+        control={
+          <div role="group" aria-label="Fonts for" className="flex gap-0.5 rounded-md border border-input p-0.5">
+            {DEVICES.map((option) => (
+              <Button
+                key={option}
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2.5"
+                aria-pressed={option === device}
+                onClick={() => onDeviceChange(option)}
+              >
+                {DEVICE_LABELS[option]}
+              </Button>
+            ))}
+          </div>
+        }
+      />
+      {device !== "desktop" && (
+        <SettingsListItem
+          title="Follow Desktop"
+          description={
+            ownFonts
+              ? `${label} has its own fonts. Follow Desktop to drop them and use Desktop's again.`
+              : `${label} uses Desktop's fonts. Change any value below to give ${label} its own.`
+          }
+          control={
+            <Button variant="outline" size="sm" disabled={!ownFonts} onClick={followDesktop}>
+              Follow Desktop
+            </Button>
+          }
+        />
+      )}
+    </SettingsList>
+  );
+}
+
 function FontsSettings() {
+  const [device, setDevice] = useState<Device>(THIS_DEVICE);
   return (
     <div className="space-y-6">
+      <DeviceSettings device={device} onDeviceChange={setDevice} />
       <FaceSettings
+        device={device}
         section="interface"
         title="Interface"
         description="Menus, threads, messages and the rest of bb's text. Weight and line height also reach code unless Code sets its own."
       />
       <FaceSettings
+        device={device}
         section="code"
         title="Code"
         description="Code blocks, diffs and file previews. Inline code and paths take the typeface but keep their size."
       />
-      <RenderingSettings />
+      <RenderingSettings device={device} />
     </div>
   );
 }

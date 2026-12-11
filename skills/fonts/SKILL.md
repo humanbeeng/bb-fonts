@@ -1,14 +1,16 @@
 ---
 name: fonts
-description: Change or reset bb's interface and code fonts set by the Fonts plugin, or recover when a font setting makes bb unreadable.
+description: Change or reset bb's interface and code fonts set by the Fonts plugin, for desktop, iPad or phone, or recover when a font setting makes bb unreadable.
 ---
 
 # Fonts plugin
 
 The Fonts plugin sets bb's interface and code typefaces, sizes, weights, line
 heights, spacing and ligatures. The person changes them in Settings → Appearance,
-under Fonts, or on the Fonts plugin page. Settings live on the bb server, so every window and device
-gets the same values. It never changes the colour theme.
+under Fonts, or on the Fonts plugin page. Settings live on the bb server, one
+set per device type: `desktop`, `ipad` (iPads, and Android tablets) and
+`phone` (iPhones, Android phones). Every window on a device type gets the same
+values. It never changes the colour theme.
 
 ## Read the current settings
 
@@ -16,23 +18,32 @@ gets the same values. It never changes the colour theme.
 bb plugin rpc call fonts get --json
 ```
 
-An empty section (`{}`) means bb's own fonts are in use.
+The result has `desktop` and, when set, `ipad` and `phone`. A missing `ipad`
+or `phone` means that device uses Desktop's fonts. An empty section (`{}`)
+means bb's own fonts are in use.
 
 ## Change settings from a script
 
-`set` replaces all settings at once, so read them first and send the full
-object back.
+`set` replaces one device type's settings at once, so read them first and send
+that device's full object back. Ask which device the person means; a size
+right for a Mac is usually too small for a phone.
 
 ```sh
 cat > /tmp/fonts.json <<'JSON'
 {
-  "interface": { "family": "Inter", "size": 14 },
-  "code": { "family": "JetBrains Mono", "lineHeight": 150, "ligatures": false },
-  "smoothing": true
+  "device": "phone",
+  "settings": {
+    "interface": { "family": "Inter", "size": 14 },
+    "code": { "family": "JetBrains Mono", "lineHeight": 150, "ligatures": false },
+    "smoothing": true
+  }
 }
 JSON
 bb plugin rpc call fonts set --input-file /tmp/fonts.json
 ```
+
+To make iPad or Phone use Desktop's fonts again, send `"settings": null` for
+it. Desktop can't be set to `null`.
 
 Fields per section, all optional (leave one out to keep bb's value):
 `family`, `fallbacks` (list of names, used after `family` and ignored
@@ -45,9 +56,14 @@ refused.
 
 ## Reset everything
 
+Reset Desktop to bb's fonts, then make iPad and Phone follow it:
+
 ```sh
-echo '{"interface":{},"code":{}}' > /tmp/fonts.json
-bb plugin rpc call fonts set --input-file /tmp/fonts.json
+for input in '{"device":"desktop","settings":{"interface":{},"code":{}}}' \
+  '{"device":"ipad","settings":null}' '{"device":"phone","settings":null}'; do
+  echo "$input" > /tmp/fonts.json
+  bb plugin rpc call fonts set --input-file /tmp/fonts.json
+done
 ```
 
 ## Recover when bb is unreadable

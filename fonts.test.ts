@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fontSettingsSchema, snapToStep, inRange, fontsCss, fixedClassRules, quoteFamily, type FontSettings } from "./fonts.ts";
+import { detectDevice, fontsFor, readDeviceFonts, fontSettingsSchema, snapToStep, inRange, fontsCss, fixedClassRules, quoteFamily, type FontSettings } from "./fonts.ts";
 
 const css = (settings: Partial<FontSettings>) =>
   fontsCss({ interface: {}, code: {}, ...settings });
@@ -156,4 +156,59 @@ test("bb's fixed text and line-height classes scale with the interface size", ()
   const out = fixedClassRules(1.5);
   assert.match(out, /:root \.leading-5 \{\n  --tw-leading: 1.875rem;\n  line-height: 1.875rem;/);
   assert.match(out, /:root \.text-\\\[11px\\\] \{\n  font-size: 16.5px;/);
+});
+
+const UA = {
+  mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  ipadSafari: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+  iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+  androidPhone: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+  androidTablet: "Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+};
+
+test("the device type comes from the device, so iPads that say they are a Mac are still iPads", () => {
+  assert.equal(detectDevice({ platform: "MacIntel", maxTouchPoints: 0, userAgent: UA.mac }), "desktop");
+  assert.equal(detectDevice({ platform: "MacIntel", maxTouchPoints: 5, userAgent: UA.ipadSafari }), "ipad");
+  assert.equal(detectDevice({ platform: "iPad", maxTouchPoints: 5, userAgent: UA.ipadSafari }), "ipad");
+  assert.equal(detectDevice({ platform: "iPhone", maxTouchPoints: 5, userAgent: UA.iphone }), "phone");
+  assert.equal(detectDevice({ platform: "Linux armv81", maxTouchPoints: 5, userAgent: UA.androidPhone }), "phone");
+  assert.equal(detectDevice({ platform: "Linux armv81", maxTouchPoints: 5, userAgent: UA.androidTablet }), "ipad");
+  // Touchscreen laptops are desktops.
+  assert.equal(detectDevice({ platform: "Win32", maxTouchPoints: 10, userAgent: UA.windows }), "desktop");
+});
+
+test("the single record saved before per-device fonts becomes Desktop's, and every device draws it", () => {
+  const saved = { interface: { family: "Source Sans 3", fallbacks: ["SF Pro Text"], size: 15 }, code: { family: "SF Mono" }, smoothing: true };
+  const warnings: string[] = [];
+  const all = readDeviceFonts({ desktop: saved, ipad: undefined, phone: undefined }, (m) => warnings.push(m));
+  assert.deepEqual(all, { desktop: saved });
+  assert.deepEqual(warnings, []);
+  const desktopCss = fontsCss(fontsFor(all, "desktop"));
+  assert.notEqual(desktopCss, "");
+  assert.equal(fontsCss(fontsFor(all, "ipad")), desktopCss);
+  assert.equal(fontsCss(fontsFor(all, "phone")), desktopCss);
+});
+
+test("a device with its own record draws it and leaves the others alone", () => {
+  const all = readDeviceFonts(
+    { desktop: { interface: { size: 15 } }, ipad: undefined, phone: { interface: { size: 18 } } },
+    () => {},
+  );
+  assert.equal(fontsFor(all, "phone").interface.size, 18);
+  assert.equal(fontsFor(all, "ipad").interface.size, 15);
+  assert.equal(fontsFor(all, "desktop").interface.size, 15);
+});
+
+test("a saved record that no longer validates is named and skipped, not drawn", () => {
+  const warnings: string[] = [];
+  const all = readDeviceFonts(
+    { desktop: { interface: { size: 15 } }, ipad: { interface: { color: "red" } }, phone: null },
+    (m) => warnings.push(m),
+  );
+  assert.equal(all.ipad, undefined);
+  assert.equal(fontsFor(all, "ipad").interface.size, 15);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /iPad/);
+  assert.deepEqual(readDeviceFonts({ desktop: { interface: { size: 400 } }, ipad: undefined, phone: undefined }, () => {}).desktop, { interface: {}, code: {} });
 });

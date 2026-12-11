@@ -53,6 +53,63 @@ export type Section = "interface" | "code";
 
 export const EMPTY_SETTINGS: FontSettings = { interface: {}, code: {} };
 
+export const DEVICES = ["desktop", "ipad", "phone"] as const;
+export type Device = (typeof DEVICES)[number];
+export const DEVICE_LABELS: Record<Device, string> = {
+  desktop: "Desktop",
+  ipad: "iPad",
+  phone: "Phone",
+};
+
+// A device type without its own record draws Desktop's.
+export const deviceFontsSchema = z
+  .object({
+    desktop: fontSettingsSchema,
+    ipad: fontSettingsSchema.optional(),
+    phone: fontSettingsSchema.optional(),
+  })
+  .strict();
+export type DeviceFonts = z.infer<typeof deviceFontsSchema>;
+
+export function fontsFor(all: DeviceFonts, device: Device): FontSettings {
+  return all[device] ?? all.desktop;
+}
+
+// Decided by the device, not the window, so an iPad in Split View or a narrow
+// desktop window keeps its own fonts.
+export function detectDevice({
+  platform,
+  maxTouchPoints,
+  userAgent,
+}: Pick<Navigator, "platform" | "maxTouchPoints" | "userAgent">): Device {
+  // bb's own iPad check (its composer). iPadOS Safari and bb's iOS app on an
+  // iPad say they are a Mac; only the touch points give them away.
+  if (platform === "iPad" || (platform === "MacIntel" && maxTouchPoints > 2)) return "ipad";
+  if (/\b(iPhone|iPod)\b|Mobi/.test(userAgent)) return "phone";
+  // Android tablets are the Android devices without "Mobile" in their user
+  // agent; tablet sizes suit them better than desktop ones.
+  if (/\bAndroid\b/.test(userAgent)) return "ipad";
+  return "desktop";
+}
+
+// One stored value per device type. A value that no longer validates is
+// skipped (Desktop falls back to bb's fonts, the others to Desktop) and named,
+// because the next save of that device replaces it.
+export function readDeviceFonts(
+  stored: Record<Device, unknown>,
+  warn: (message: string) => void,
+): DeviceFonts {
+  const all: DeviceFonts = { desktop: EMPTY_SETTINGS };
+  for (const device of DEVICES) {
+    const value = stored[device];
+    if (value === undefined || value === null) continue;
+    const parsed = fontSettingsSchema.safeParse(value);
+    if (parsed.success) all[device] = parsed.data;
+    else warn(`Ignoring saved ${DEVICE_LABELS[device]} font settings that no longer validate: ${parsed.error.message}`);
+  }
+  return all;
+}
+
 const GENERIC = { interface: "sans-serif", code: "monospace" } as const;
 
 export const GENERIC_FAMILIES = new Set([

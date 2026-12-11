@@ -15,6 +15,23 @@ Appearance card. The same controls are also on **Settings → Fonts**, under
 plugins in the settings sidebar. Change any value and every open bb window
 updates at once.
 
+## Desktop, iPad and phone
+
+Each device type keeps its own fonts, so a size that suits the Mac doesn't
+have to suit the phone. The **Fonts for** switch at the top of the settings
+opens on the device you're using and says which one that is; pick another to
+edit its fonts from here.
+
+- **iPad**: iPads, in Safari or bb's iOS app, including Split View. Android
+  tablets use the iPad fonts too.
+- **Phone**: iPhones and Android phones.
+- **Desktop**: everything else, touchscreen laptops included.
+
+The device decides, not the window size: a narrow desktop window keeps the
+Desktop fonts. iPad and Phone use Desktop's fonts until you change one of
+their values; that first change starts from Desktop's. **Follow Desktop**
+drops their own fonts and goes back to Desktop's.
+
 ## What each setting does
 
 Two sections, **Interface** (all of bb's text) and **Code** (code blocks,
@@ -40,8 +57,8 @@ settings stay out of code.
 ## Scripting and recovery
 
 ```sh
-bb plugin rpc call fonts get --json
-bb plugin rpc call fonts set --input-file settings.json
+bb plugin rpc call fonts get --json   # {"desktop": {...}, "ipad"?: {...}, "phone"?: {...}}
+bb plugin rpc call fonts set --input-file settings.json   # {"device": "phone", "settings": {...} or null}
 bb plugin disable fonts   # unloads the plugin; reload bb if its fonts linger
 ```
 
@@ -54,10 +71,13 @@ The bundled skill (`skills/fonts/SKILL.md`) documents the settings shape.
   in one place there, so a bb release that renames one breaks only that
   control.
 - `server.ts`, `contract.ts`: `get` and `set` over plugin RPC, stored in the
-  plugin's key-value storage. `set` invalidates the `get` read so every
-  window and device refreshes.
+  plugin's key-value storage, one key per device type. Desktop keeps the
+  `settings` key that earlier versions wrote, so their saved fonts became
+  Desktop's unchanged. `set` saves one device type and invalidates the `get`
+  read so every window and device refreshes.
 - `app.tsx`: an app overlay that keeps one `<style>` element in each bb
-  window in step with the settings, the settings controls on the plugin page,
+  window in step with that device type's settings (`detectDevice` in
+  `fonts.ts`, which reuses bb's own iPad check), the settings controls on the plugin page,
   and a second overlay that places the same controls on Settings → Appearance,
   directly after bb's `section[data-settings-anchor="Appearance"]`, marked
   `data-plugin-section="fonts"` so other plugins can place their own section
