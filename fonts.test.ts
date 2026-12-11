@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fontSettingsSchema, snapToStep, inRange, fontsCss, quoteFamily, type FontSettings } from "./fonts.ts";
+
+const css = (settings: Partial<FontSettings>) =>
+  fontsCss({ interface: {}, code: {}, ...settings });
+
+test("untouched settings emit no CSS, so installing changes nothing", () => {
+  assert.equal(css({}), "");
+  assert.equal(fontsCss(fontSettingsSchema.parse({})), "");
+});
+
+test("interface typeface sets --font-sans and always ends in the generic family", () => {
+  const out = css({ interface: { family: "Inter Display", fallbacks: ["Helvetica Neue"] } });
+  assert.match(out, /:root:root \{[^}]*--font-sans: "Inter Display", "Helvetica Neue", sans-serif;/);
+});
+
+test("a generic family the user added is not duplicated or quoted", () => {
+  const out = css({ code: { family: "Berkeley Mono", fallbacks: ["monospace"] } });
+  assert.match(out, /--font-mono: "Berkeley Mono", monospace;/);
+});
+
+test("each interface control maps to its declaration", () => {
+  const out = css({
+    interface: { size: 15, weight: 450, lineHeight: 140, letterSpacing: 102, italic: true, ligatures: false, synthesis: false },
+    smoothing: true,
+  });
+  assert.match(out, /:root:root \{[^}]*font-size: 115.385%;/);
+  // A ratio, not a length: children of other sizes must scale it to their own.
+  assert.match(out, /--text-sm--line-height: 1.4;/);
+  assert.match(out, /body \{[^}]*font-weight: 450;/);
+  assert.match(out, /body \{[^}]*line-height: 1.4;/);
+  assert.match(out, /body \{[^}]*letter-spacing: 0\.02em;/);
+  assert.match(out, /body \{[^}]*font-style: italic;/);
+  assert.match(out, /body \{[^}]*font-variant-ligatures: none;/);
+  assert.match(out, /body \{[^}]*font-synthesis: none;/);
+  assert.match(out, /body \{[^}]*-webkit-font-smoothing: antialiased;/);
+});
+
+test("code typeface reaches --font-mono and Pierre, which ignores --font-mono", () => {
+  const out = css({ code: { family: "JetBrains Mono" } });
+  assert.match(out, /--font-mono: "JetBrains Mono", monospace;/);
+  assert.match(out, /--diffs-font-family: "JetBrains Mono", monospace;/);
+});
+
+test("code size and line height reach code blocks and outrank bb's inline diff sizes", () => {
+  const out = css({ code: { size: 14, lineHeight: 150, ligatures: false } });
+  assert.match(out, /pre code \{[^}]*font-size: 14px;[^}]*line-height: 1.5;/);
+  assert.match(out, /\[style\*="--diffs-font-size"\] \{[^}]*--diffs-font-size: 14px !important;[^}]*--diffs-line-height: 21px !important;/);
+  assert.match(out, /--diffs-font-features: "liga" 0, "calt" 0;/);
+});
+
+test("changing only the code size keeps bb's 1.5 diff line spacing", () => {
+  assert.match(css({ code: { size: 16 } }), /--diffs-line-height: 24px !important;/);
+});
+
+test("hostile font names cannot break out of the declaration", () => {
+  const hostile = [
+    'Evil"; } body { display: none } :root { --x: "',
+    "</style><script>alert(1)</script>",
+    "a\\\"; }",
+    "x\n}\nbody{color:red}",
+  ];
+  for (const name of hostile) {
+    const quoted = quoteFamily(name);
+    const unescaped = quoted.slice(1, -1).replace(/\\[0-9a-f]+ /g, "");
+    assert.doesNotMatch(unescaped, /["'{};<>\n\\]/);
+    const out = css({ interface: { family: name } });
+    assert.equal(out.split("{").length, 2, `one rule only for ${JSON.stringify(name)}`);
+    assert.doesNotMatch(out, /<\/style/i);
+  }
+});
+
+test("schema rejects out-of-range values and unknown keys", () => {
+  assert.equal(fontSettingsSchema.safeParse({ interface: { size: 400 } }).success, false);
+  assert.equal(fontSettingsSchema.safeParse({ interface: { color: "red" } }).success, false);
+  assert.equal(fontSettingsSchema.safeParse({ code: { weight: 450.5 } }).success, false);
+});
+
+test("typed values snap onto the step, and out-of-range values are caught before saving", () => {
+  assert.equal(snapToStep("size", 13.3), 13.5);
+  assert.equal(snapToStep("lineHeight", 142.6), 143);
+  assert.equal(inRange("size", 1), false);
+  assert.equal(inRange("weight", 1000), false);
+  assert.equal(inRange("size", Number.NaN), false);
+  assert.equal(fontSettingsSchema.safeParse({ interface: { size: 13.5, letterSpacing: 100 } }).success, true);
+});
+
+test("generic families stay bare keywords in the order given", () => {
+  assert.match(css({ interface: { family: "system-ui" } }), /--font-sans: system-ui, sans-serif;/);
+  assert.match(
+    css({ code: { family: "ui-monospace", fallbacks: ["Menlo"] } }),
+    /--font-mono: ui-monospace, "Menlo", monospace;/,
+  );
+});
+
+test("names pasted with CSS quotes lose them instead of becoming part of the name", () => {
+  const out = css({ code: { family: "'SF Mono'", fallbacks: ['"Fira Code"'] } });
+  assert.match(out, /--font-mono: "SF Mono", "Fira Code", monospace;/);
+});
+
+test("interface style, spacing, ligatures and synthesis do not leak into code", () => {
+  const out = css({ interface: { italic: true, letterSpacing: 110, ligatures: false, synthesis: false, weight: 300 } });
+  const codeRule = out.slice(out.indexOf("code, pre"));
+  assert.match(codeRule, /font-style: normal;/);
+  assert.match(codeRule, /letter-spacing: 0em;/);
+  assert.match(codeRule, /font-variant-ligatures: normal;/);
+  assert.match(codeRule, /font-synthesis: weight style;/);
+  assert.doesNotMatch(codeRule, /font-weight/);
+  assert.match(css({ interface: { italic: true }, code: { italic: true } }), /code, pre[^}]*font-style: italic;/);
+  assert.doesNotMatch(css({ interface: { size: 15 } }), /code, pre/);
+});

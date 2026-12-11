@@ -1,0 +1,210 @@
+import { z } from "zod";
+
+// Every field is optional: an absent field means "leave bb's own value alone",
+// so a fresh install emits no CSS at all.
+const tristate = z.boolean().optional();
+
+export const LIMITS = {
+  size: { min: 8, max: 32, step: 0.5 },
+  weight: { min: 100, max: 900, step: 1 },
+  lineHeight: { min: 80, max: 250, step: 1 },
+  letterSpacing: { min: 80, max: 150, step: 1 },
+} as const;
+export type NumericField = keyof typeof LIMITS;
+
+const ranged = (field: NumericField) => {
+  const base = z.number().min(LIMITS[field].min).max(LIMITS[field].max);
+  return (LIMITS[field].step === 1 ? base.int() : base).optional();
+};
+
+export function inRange(field: NumericField, value: number): boolean {
+  return value >= LIMITS[field].min && value <= LIMITS[field].max;
+}
+
+export function snapToStep(field: NumericField, value: number): number {
+  return Math.round(value / LIMITS[field].step) * LIMITS[field].step;
+}
+
+export const faceSchema = z
+  .object({
+    family: z.string().trim().min(1).max(200).optional(),
+    fallbacks: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
+    italic: tristate,
+    size: ranged("size"),
+    weight: ranged("weight"),
+    lineHeight: ranged("lineHeight"),
+    letterSpacing: ranged("letterSpacing"),
+    ligatures: tristate,
+    synthesis: tristate,
+  })
+  .strict();
+
+export const fontSettingsSchema = z
+  .object({
+    interface: faceSchema.default({}),
+    code: faceSchema.default({}),
+    smoothing: tristate,
+  })
+  .strict();
+
+export type Face = z.infer<typeof faceSchema>;
+export type FontSettings = z.infer<typeof fontSettingsSchema>;
+export type Section = "interface" | "code";
+
+export const EMPTY_SETTINGS: FontSettings = { interface: {}, code: {} };
+
+const GENERIC = { interface: "sans-serif", code: "monospace" } as const;
+
+const GENERIC_FAMILIES = new Set([
+  "serif",
+  "sans-serif",
+  "monospace",
+  "cursive",
+  "fantasy",
+  "system-ui",
+  "ui-serif",
+  "ui-sans-serif",
+  "ui-monospace",
+  "ui-rounded",
+  "emoji",
+  "math",
+  "fangsong",
+]);
+
+// Names come from the user and from queryLocalFonts(); quoting with every
+// character outside a safe set escaped as a CSS hex escape means no name can
+// close the string, the declaration, the rule or the <style> element.
+export function quoteFamily(name: string): string {
+  const escaped = Array.from(name.trim(), (char) =>
+    /[\p{L}\p{N} _.-]/u.test(char)
+      ? char
+      : `\\${char.codePointAt(0)!.toString(16)} `,
+  ).join("");
+  return `"${escaped}"`;
+}
+
+// People paste names straight from CSS ('SF Mono', "Fira Code"); kept, the
+// quotes would become part of a family name no font has.
+function unquote(name: string): string {
+  return name.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+}
+
+// Generic families (system-ui, ui-monospace) are keywords: quoted they stop
+// meaning the system font, so they stay bare and in the order given.
+export function fontStack(section: Section, face: Face): string | null {
+  const names = [face.family, ...(face.fallbacks ?? [])]
+    .map((name) => (name ? unquote(name) : ""))
+    .filter(Boolean);
+  if (!names.length) return null;
+  const parts = names.map((name) =>
+    GENERIC_FAMILIES.has(name.toLowerCase()) ? name.toLowerCase() : quoteFamily(name),
+  );
+  if (!parts.includes(GENERIC[section])) parts.push(GENERIC[section]);
+  return parts.join(", ");
+}
+
+function textDeclarations(face: Face): string[] {
+  const out: string[] = [];
+  if (face.italic !== undefined)
+    out.push(`font-style: ${face.italic ? "italic" : "normal"};`);
+  if (face.weight !== undefined) out.push(`font-weight: ${face.weight};`);
+  if (face.letterSpacing !== undefined)
+    out.push(`letter-spacing: ${round((face.letterSpacing - 100) / 100)}em;`);
+  if (face.ligatures !== undefined)
+    out.push(`font-variant-ligatures: ${face.ligatures ? "normal" : "none"};`);
+  if (face.synthesis !== undefined)
+    out.push(`font-synthesis: ${face.synthesis ? "weight style" : "none"};`);
+  return out;
+}
+
+function round(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+function rule(selector: string, body: string[]): string {
+  return body.length ? `${selector} {\n  ${body.join("\n  ")}\n}\n` : "";
+}
+
+// bb's own sizes, used to turn a chosen size into a scale and to work out
+// line heights the user left alone. Interface: Tailwind `text-sm`. Code:
+// `text-xs` code blocks and the 12px bb gives Pierre diffs.
+export const BB_DEFAULTS = { interface: 13, code: 12 } as const;
+
+// Every bb-internal hook lives here; a bb release that renames one breaks
+// only that control.
+// - :root:root outranks the active theme's `:root` / `.dark` blocks.
+// - bb's text scale is rem-based, so the root font size scales the whole UI.
+// - Tailwind line heights come from --text-*--line-height tokens.
+// - Diffs and file previews set --diffs-font-size/--diffs-line-height inline
+//   on their wrapper, so only !important on that wrapper outranks them.
+// - Pierre ignores --font-mono; it reads --diffs-font-family.
+const ROOT = ":root:root";
+const TEXT_TOKENS = ["2xs", "xs", "sm", "base", "lg", "xl", "2xl"];
+const PIERRE = '[style*="--diffs-font-size"]';
+const CODE_BLOCK = "pre code";
+const CODE_TEXT = `code, pre, kbd, samp, .font-mono, ${PIERRE}`;
+
+// The body rule's values inherit into code, so where only the Interface
+// section sets one, code gets bb's normal value back. Weight and line height
+// still inherit: forcing 400 would also flatten bb's bold monospace labels.
+const CODE_NORMAL: Face = { italic: false, letterSpacing: 100, ligatures: true, synthesis: true };
+
+export function fontsCss(settings: FontSettings): string {
+  const ui = settings.interface;
+  const code = settings.code;
+  const root: string[] = [];
+  const body = textDeclarations(ui);
+  const shielded = Object.entries(CODE_NORMAL).filter(
+    ([key]) => ui[key as keyof Face] !== undefined,
+  );
+  const codeText = textDeclarations({ ...Object.fromEntries(shielded), ...code });
+  const codeBlock: string[] = [];
+  const pierre: string[] = [];
+
+  const uiStack = fontStack("interface", ui);
+  if (uiStack) root.push(`--font-sans: ${uiStack};`);
+  const codeStack = fontStack("code", code);
+  if (codeStack)
+    root.push(`--font-mono: ${codeStack};`, `--diffs-font-family: ${codeStack};`);
+
+  if (ui.size !== undefined)
+    root.push(`font-size: ${round((100 * ui.size) / BB_DEFAULTS.interface)}%;`);
+  if (ui.lineHeight !== undefined) {
+    const ratio = round(ui.lineHeight / 100);
+    for (const token of TEXT_TOKENS)
+      root.push(`--text-${token}--line-height: ${ratio};`);
+    body.push(`line-height: ${ratio};`);
+  }
+  if (settings.smoothing !== undefined)
+    body.push(
+      `-webkit-font-smoothing: ${settings.smoothing ? "antialiased" : "auto"};`,
+      `-moz-osx-font-smoothing: ${settings.smoothing ? "grayscale" : "auto"};`,
+    );
+
+  const codeSize = code.size ?? BB_DEFAULTS.code;
+  if (code.size !== undefined) {
+    codeBlock.push(`font-size: ${code.size}px;`);
+    pierre.push(`--diffs-font-size: ${code.size}px !important;`);
+  }
+  if (code.lineHeight !== undefined) {
+    codeBlock.push(`line-height: ${round(code.lineHeight / 100)};`);
+    pierre.push(
+      `--diffs-line-height: ${Math.round((codeSize * code.lineHeight) / 100)}px !important;`,
+    );
+  } else if (code.size !== undefined) {
+    // Keep bb's 12px/18px proportion when only the size changes.
+    pierre.push(`--diffs-line-height: ${Math.round(codeSize * 1.5)}px !important;`);
+  }
+  if (code.ligatures !== undefined)
+    root.push(
+      `--diffs-font-features: ${code.ligatures ? "normal" : '"liga" 0, "calt" 0'};`,
+    );
+
+  return (
+    rule(ROOT, root) +
+    rule("body", body) +
+    rule(CODE_TEXT, codeText) +
+    rule(CODE_BLOCK, codeBlock) +
+    rule(PIERRE, pierre)
+  );
+}

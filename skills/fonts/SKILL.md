@@ -1,0 +1,62 @@
+---
+name: fonts
+description: Change or reset bb's interface and code fonts set by the Fonts plugin, or recover when a font setting makes bb unreadable.
+---
+
+# Fonts plugin
+
+The Fonts plugin sets bb's interface and code typefaces, sizes, weights, line
+heights, spacing and ligatures. The person changes them in Settings, on the
+Fonts plugin page. Settings live on the bb server, so every window and device
+gets the same values. It never changes the colour theme.
+
+## Read the current settings
+
+```sh
+bb plugin rpc call fonts get --json
+```
+
+An empty section (`{}`) means bb's own fonts are in use.
+
+## Change settings from a script
+
+`set` replaces all settings at once, so read them first and send the full
+object back.
+
+```sh
+cat > /tmp/fonts.json <<'JSON'
+{
+  "interface": { "family": "Inter", "size": 14 },
+  "code": { "family": "JetBrains Mono", "lineHeight": 150, "ligatures": false },
+  "smoothing": true
+}
+JSON
+bb plugin rpc call fonts set --input-file /tmp/fonts.json
+```
+
+Fields per section, all optional (leave one out to keep bb's value):
+`family`, `fallbacks` (list of names), `italic`, `size` (px, 8 to 32),
+`weight` (100 to 900), `lineHeight` (percent, 80 to 250), `letterSpacing`
+(percent, 80 to 150, 100 is normal), `ligatures`, `synthesis` (faux bold and
+italic). `smoothing` is global and only affects macOS. Values out of range are
+refused.
+
+## Reset everything
+
+```sh
+echo '{"interface":{},"code":{}}' > /tmp/fonts.json
+bb plugin rpc call fonts set --input-file /tmp/fonts.json
+```
+
+## Recover when bb is unreadable
+
+The reset above works from a terminal whatever bb looks like. If it fails,
+turn the plugin off: its code unloads and bb's own fonts come back (reload
+the bb window if they don't).
+
+```sh
+bb plugin disable fonts
+```
+
+Saved settings stay. Run `bb plugin enable fonts` and then the reset command
+to clear them.
