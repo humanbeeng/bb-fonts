@@ -403,24 +403,27 @@ function AppearanceFonts() {
   const pluginId = experimental_usePluginId();
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => {
-    let current: HTMLElement | null = null;
+    const section = document.createElement("div");
+    // Plugin styles only apply inside an element marked with the plugin's id.
+    section.dataset.bbPluginRoot = "";
+    section.dataset.bbPlugin = pluginId;
+    // Other plugins (Motion) find this to place their section after it.
+    section.dataset.pluginSection = "fonts";
     let frame = 0;
     const sync = () => {
       frame = 0;
       const anchor = location.pathname.endsWith(APPEARANCE_PATH)
         ? document.querySelector(APPEARANCE_ANCHOR)
         : null;
-      if (anchor && current?.isConnected && current.previousElementSibling === anchor) return;
-      current?.remove();
-      current = null;
-      if (anchor) {
-        current = document.createElement("div");
-        // Plugin styles only apply inside an element marked with the plugin's id.
-        current.dataset.bbPluginRoot = "";
-        current.dataset.bbPlugin = pluginId;
-        anchor.after(current);
+      if (!anchor) {
+        section.remove();
+        setHost(null);
+        return;
       }
-      setHost(current);
+      // Moved, never recreated: a section another plugin puts next to it
+      // can't make this one duplicate or remount and lose an open picker.
+      if (section.previousElementSibling !== anchor) anchor.after(section);
+      setHost(section);
     };
     // bb swaps pages without telling plugins; DOM changes are the only signal.
     const observer = new MutationObserver(() => {
@@ -431,7 +434,7 @@ function AppearanceFonts() {
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
-      current?.remove();
+      section.remove();
     };
   }, [pluginId]);
   if (!host) return null;
