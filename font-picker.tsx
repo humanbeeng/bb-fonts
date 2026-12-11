@@ -176,7 +176,9 @@ export function FontPicker({
               onPointerMove={() => setActive(index)}
               onClick={() => choose(row)}
               className={cn(
-                "relative cursor-default select-none truncate rounded-sm py-1.5 pl-2 pr-8 text-sm",
+                // Off-screen rows skip layout, so the hundreds of fonts a Mac
+                // has load as they scroll into view, not all when it opens.
+                "relative cursor-default select-none truncate rounded-sm py-1.5 pl-2 pr-8 text-sm [content-visibility:auto] [contain-intrinsic-size:auto_2rem]",
                 index === active && "bg-state-hover text-foreground",
                 row.kind !== "font" && "text-muted-foreground",
               )}
