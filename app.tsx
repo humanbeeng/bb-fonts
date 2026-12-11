@@ -42,12 +42,20 @@ import {
   type Section,
 } from "./fonts";
 
+// Each save sends the whole settings object. Two saves before React
+// re-renders (both Reset buttons clicked in a row) would each build on the
+// same render, and the second would undo the first, so saves build on the
+// newest settings this window has seen or sent instead.
+let latest: FontSettings | undefined;
+
 function useFontSettings() {
-  return experimental_useRpcQuery({
+  const data = experimental_useRpcQuery({
     contract: rpcContract,
     method: "get",
     input: null,
   }).data;
+  if (data) latest = data;
+  return data;
 }
 
 function useSaveFontSettings() {
@@ -59,13 +67,15 @@ function useSaveFontSettings() {
     optimistic: (next, cache) =>
       cache.update("get", null, () => fontSettingsSchema.parse(next)),
   });
-  return (next: FontSettings) => {
-    const parsed = fontSettingsSchema.safeParse(next);
+  return (change: (current: FontSettings) => FontSettings) => {
+    if (!latest) return;
+    const parsed = fontSettingsSchema.safeParse(change(latest));
     if (!parsed.success)
       return experimental_showErrorToast({
         error: parsed.error,
         fallbackMessage: "That font setting isn't valid",
       });
+    latest = parsed.data;
     mutate(parsed.data).catch((error: unknown) =>
       experimental_showErrorToast({ error, fallbackMessage: "Couldn't save fonts" }),
     );
@@ -320,12 +330,13 @@ function FaceSettings({ section }: { section: Section }) {
     );
   const face = settings[section];
   const name = section === "code" ? "Code" : "Interface";
-  const update = (patch: Partial<Face>) => {
-    const next = { ...face, ...patch };
-    for (const key of Object.keys(next) as (keyof Face)[])
-      if (next[key] === undefined) delete next[key];
-    save({ ...settings, [section]: next });
-  };
+  const update = (patch: Partial<Face>) =>
+    save((current) => {
+      const next = { ...current[section], ...patch };
+      for (const key of Object.keys(next) as (keyof Face)[])
+        if (next[key] === undefined) delete next[key];
+      return { ...current, [section]: next };
+    });
   const number = (
     field: NumericField,
     label: string,
@@ -394,7 +405,7 @@ function FaceSettings({ section }: { section: Section }) {
       {tristate("italic", "Style", { on: "Italic", off: "Normal" })}
       {number("size", "Size", "px", String(BB_DEFAULTS[section]))}
       {number("weight", "Weight", "", "400")}
-      {number("lineHeight", "Line height", "%", "Default")}
+      {number("lineHeight", "Line height", "%", "Auto")}
       {number("letterSpacing", "Character spacing", "%", "100")}
       {tristate("ligatures", "Ligatures", ON_OFF)}
       {tristate(
@@ -422,7 +433,7 @@ function FaceSettings({ section }: { section: Section }) {
             variant="outline"
             size="sm"
             disabled={Object.keys(face).length === 0}
-            onClick={() => save({ ...settings, [section]: {} })}
+            onClick={() => save((current) => ({ ...current, [section]: {} }))}
           >
             Reset
           </Button>
@@ -446,7 +457,7 @@ function RenderingSettings() {
             value={settings.smoothing}
             labels={ON_OFF}
             label="Font smoothing"
-            onChange={(smoothing) => save({ ...settings, smoothing })}
+            onChange={(smoothing) => save((current) => ({ ...current, smoothing }))}
           />
         }
       />
