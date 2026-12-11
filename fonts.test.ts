@@ -122,7 +122,7 @@ test("interface size scales bb's text tokens only, never the root font size", ()
   assert.doesNotMatch(out, /^:root:root \{[^}]*--text-sm--line-height/);
   // Phones keep bb's larger sizes, scaled the same way.
   assert.match(out, /@media \(width<=767px\) and \(pointer:coarse\) \{\n:root:root \{[^}]*--text-sm: 1.298rem;/);
-  assert.match(out, /:root \.text-\\\[13px\\\][^{]* \{\n  font-size: 18px;/);
+  assert.match(out, /:root \.text-\\\[13px\\\] \{\n  font-size: 18px;/);
 });
 
 test("a chosen line height replaces bb's fixed ones rather than being scaled", () => {
@@ -152,8 +152,8 @@ test("bb's own size emits nothing", () => {
   assert.equal(css({ interface: { size: 13 } }), "");
 });
 
-test("fixed-class overrides skip elements that carry a responsive variant", () => {
+test("bb's fixed text and line-height classes scale with the interface size", () => {
   const out = fixedClassRules(1.5);
-  assert.match(out, /:root \.leading-5:not\(\[class\*=":leading-"\]\) \{[^}]*line-height: 1.875rem;/);
-  assert.match(out, /:root \.text-\\\[11px\\\]:not\(\[class\*=":text-2xs"\]\)[^{]*:not\(\[class\*=":text-\["\]\) \{\n  font-size: 16.5px;/);
+  assert.match(out, /:root \.leading-5 \{\n  --tw-leading: 1.875rem;\n  line-height: 1.875rem;/);
+  assert.match(out, /:root \.text-\\\[11px\\\] \{\n  font-size: 16.5px;/);
 });

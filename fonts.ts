@@ -215,20 +215,18 @@ const BB_FIXED_LEADING: [string, number][] = [
 // it is laid over the empty line as one line that ends in an ellipsis.
 const COMPOSER_HINT = ":root [data-promptbox] .ProseMirror p.is-editor-empty:first-child";
 
-// These overrides are unlayered and outrank Tailwind utilities, so an element
-// that also carries a responsive variant (md:leading-8, max-md:text-xs) is
-// left to bb: otherwise the override would beat the variant at every width.
-const SIZE_VARIANTS = ["2xs", "xs", "sm", "base", "lg", "xl", "2xl", "["]
-  .map((size) => `:not([class*=":text-${size}"])`)
-  .join("");
+// These overrides outrank Tailwind utilities, variants included. bb 0.51
+// never pairs these classes with a size or line-height variant, so nothing is
+// guarded. If it ever does, scale that variant inside its own media query
+// rather than skipping the element.
 export function fixedClassRules(scale: number): string {
   return (
     BB_FIXED_TEXT.map(([cls, px]) =>
-      rule(`:root ${cls}${SIZE_VARIANTS}`, [`font-size: ${round(px * scale)}px;`]),
+      rule(`:root ${cls}`, [`font-size: ${round(px * scale)}px;`]),
     ).join("") +
     BB_FIXED_LEADING.map(([cls, rem]) => {
       const height = `${round(rem * scale)}rem`;
-      return rule(`:root ${cls}:not([class*=":leading-"])`, [
+      return rule(`:root ${cls}`, [
         `--tw-leading: ${height};`,
         `line-height: ${height};`,
       ]);

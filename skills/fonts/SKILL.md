@@ -35,7 +35,8 @@ bb plugin rpc call fonts set --input-file /tmp/fonts.json
 ```
 
 Fields per section, all optional (leave one out to keep bb's value):
-`family`, `fallbacks` (list of names), `italic`, `size` (px: Interface 8 to 21, changing text only, not spacing or icons, and a
+`family`, `fallbacks` (list of names, used after `family` and ignored
+until `family` is set), `italic`, `size` (px: Interface 8 to 21, changing text only, not spacing or icons, and a
 larger stored value draws at 21; Code 8 to 32),
 `weight` (100 to 900), `lineHeight` (percent, 80 to 250), `letterSpacing`
 (percent, 80 to 150, 100 is normal), `ligatures`, `synthesis` (faux bold and

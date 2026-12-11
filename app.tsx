@@ -306,7 +306,7 @@ function FaceSettings({
       />
       <SettingsListItem
         title="Fallback fonts"
-        description={`Used after the typeface, in order, when it's missing or lacks a character. Separate with commas; ${section === "code" ? "monospace" : "sans-serif"} always comes last.`}
+        description={`${face.family ? "" : "Set a typeface first. "}Used after the typeface, in order, when it's missing or lacks a character. Separate with commas; ${section === "code" ? "monospace" : "sans-serif"} always comes last.`}
         control={
           <CommitInput
             value={face.fallbacks?.join(", ") ?? ""}
