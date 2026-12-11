@@ -10,7 +10,6 @@ import {
 import {
   definePluginApp,
   experimental_showErrorToast,
-  experimental_usePluginId,
   experimental_useRpcMutation,
   experimental_useRpcQuery,
 } from "@get-bb/plugin-sdk/app";
@@ -91,15 +90,7 @@ function useSaveFontSettings() {
 // overlay is the app-wide React owner that can.
 function FontStyle() {
   const settings = useFontSettings();
-  // Settings arrive a few hundred ms after bb first paints; until then the
-  // last CSS this browser applied stands in, so the page doesn't jump.
-  const cacheKey = `${experimental_usePluginId()}:css`;
-  const css = settings ? fontsCss(settings) : (localStorage.getItem(cacheKey) ?? "");
-  useEffect(() => {
-    if (!settings) return;
-    if (css) localStorage.setItem(cacheKey, css);
-    else localStorage.removeItem(cacheKey);
-  }, [settings, css, cacheKey]);
+  const css = settings ? fontsCss(settings) : "";
   useEffect(() => {
     if (!css) return;
     const style = document.createElement("style");
