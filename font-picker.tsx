@@ -179,7 +179,12 @@ function FontSearch({
     setShownFonts(fonts);
     setActive(startIndex());
   }
-  useEffect(() => reveal(list.current, active, true), [fonts]);
+  // The popover's height limit comes from Radix only once it is positioned,
+  // a frame after mount; scrolling the list before then is lost.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => reveal(list.current, active, true));
+    return () => cancelAnimationFrame(frame);
+  }, [fonts]);
 
   // The drawer focuses its own panel when it opens, so focus waits a frame.
   // Touch screens skip it so the keyboard doesn't cover the list.
