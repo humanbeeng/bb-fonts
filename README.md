@@ -25,7 +25,7 @@ diffs, file previews, paths). Each has:
 | Typeface | Opens a searchable list of the fonts on this computer, each drawn in its own typeface (the list needs Chrome or bb desktop). Type any name to use one that isn't listed, or paste a CSS stack (`Inter, system-ui`) to set the typeface and its fallbacks at once. The font must be installed on each device. |
 | Fallback fonts | Comma separated, used in order. Generic names such as `system-ui` work. `sans-serif` or `monospace` is added last if missing. |
 | Style | Normal or italic. |
-| Size | Pixels. Interface size changes the size of bb's text only; spacing, icons and widths stay as they are. Code size applies to code blocks, diffs and file previews; inline code keeps the interface size. |
+| Size | Pixels. Interface size (8 to 21) changes the size of bb's text only; spacing, icons and widths stay as they are. Above 21, bb's fixed-height rows start to cut text, so a larger size saved earlier is drawn at 21. Code size applies to code blocks, diffs and file previews; inline code keeps the interface size. |
 | Weight | 100 to 900. |
 | Line height | Percent of the font size. |
 | Character spacing | Percent; 100 is normal. |
