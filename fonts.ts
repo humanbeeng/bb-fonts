@@ -189,6 +189,17 @@ const BB_FIXED_TEXT: [string, number][] = [
   [".text-\\[0\\.8rem\\]", 12.8],
 ];
 
+// bb's fixed line heights (Tailwind leading-N, in rem). They followed the
+// root font size before and must follow the text now, or a bigger line no
+// longer fits and truncated labels cut off their descenders. --tw-leading is
+// set too because text-* utilities read it ahead of their own line height.
+const BB_FIXED_LEADING: [string, number][] = [
+  [".leading-3\\.5", 0.875],
+  [".leading-4", 1],
+  [".leading-5", 1.25],
+  [".leading-6", 1.5],
+];
+
 // Exported for tests.
 export function textTokens(
   table: TextScale,
@@ -240,7 +251,11 @@ export function fontsCss(settings: FontSettings): string {
   const fixed =
     scale === undefined
       ? ""
-      : BB_FIXED_TEXT.map(([cls, px]) => rule(`:root ${cls}`, [`font-size: ${round(px * scale)}px;`])).join("");
+      : BB_FIXED_TEXT.map(([cls, px]) => rule(`:root ${cls}`, [`font-size: ${round(px * scale)}px;`])).join("") +
+        BB_FIXED_LEADING.map(([cls, rem]) => {
+          const height = `${round(rem * scale)}rem`;
+          return rule(`:root ${cls}`, [`--tw-leading: ${height};`, `line-height: ${height};`]);
+        }).join("");
   if (settings.smoothing !== undefined)
     body.push(
       `-webkit-font-smoothing: ${settings.smoothing ? "antialiased" : "auto"};`,
