@@ -75,8 +75,11 @@ function useSaveFontSettings() {
         error: parsed.error,
         fallbackMessage: "That font setting isn't valid",
       });
-    latest = parsed.data;
-    mutate(parsed.data).catch((error: unknown) =>
+    // RPC input must be JSON, which has no undefined; bb rejects the whole
+    // call otherwise. A missing key already means "bb default".
+    const next: FontSettings = JSON.parse(JSON.stringify(parsed.data));
+    latest = next;
+    mutate(next).catch((error: unknown) =>
       experimental_showErrorToast({ error, fallbackMessage: "Couldn't save fonts" }),
     );
   };
@@ -331,12 +334,7 @@ function FaceSettings({ section }: { section: Section }) {
   const face = settings[section];
   const name = section === "code" ? "Code" : "Interface";
   const update = (patch: Partial<Face>) =>
-    save((current) => {
-      const next = { ...current[section], ...patch };
-      for (const key of Object.keys(next) as (keyof Face)[])
-        if (next[key] === undefined) delete next[key];
-      return { ...current, [section]: next };
-    });
+    save((current) => ({ ...current, [section]: { ...current[section], ...patch } }));
   const number = (
     field: NumericField,
     label: string,
