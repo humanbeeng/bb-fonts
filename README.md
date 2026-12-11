@@ -10,8 +10,10 @@ touched.
 bb plugin install git:https://github.com/humanbeeng/bb-fonts.git@main
 ```
 
-Then open **Settings**, pick **Fonts** under plugins in the settings sidebar,
-and change any value. Every open bb window updates at once.
+Then open **Settings → Appearance** and scroll to **Fonts**, under bb's own
+appearance controls. The same controls are also on **Settings → Fonts**, under
+plugins in the settings sidebar. Change any value and every open bb window
+updates at once.
 
 ## What each setting does
 
@@ -20,7 +22,7 @@ diffs, file previews, paths). Each has:
 
 | Setting | Notes |
 | --- | --- |
-| Typeface | Type a name, or **Choose…** to list the fonts on this computer (Chrome and bb desktop only). The font must be installed on each device. |
+| Typeface | Opens a searchable list of the fonts on this computer, each drawn in its own typeface (the list needs Chrome or bb desktop). Type any name to use one that isn't listed. The font must be installed on each device. |
 | Fallback fonts | Comma separated, used in order. Generic names such as `system-ui` work. `sans-serif` or `monospace` is added last if missing. |
 | Style | Normal or italic. |
 | Size | Pixels. Interface size scales the whole UI. Code size applies to code blocks, diffs and file previews; inline code keeps the interface size. |
@@ -55,7 +57,12 @@ The bundled skill (`skills/fonts/SKILL.md`) documents the settings shape.
   plugin's key-value storage. `set` invalidates the `get` read so every
   window and device refreshes.
 - `app.tsx`: an app overlay that keeps one `<style>` element in each bb
-  window in step with the settings, and the three Settings sections.
+  window in step with the settings, the settings controls on the plugin page,
+  and a second overlay that places the same controls on Settings → Appearance,
+  after bb's `section[data-settings-anchor="Appearance"]`. If bb renames that
+  anchor or the route, the Appearance copy is not drawn and the plugin page
+  still works.
+- `font-picker.tsx`: the searchable typeface picker.
 
 ## Develop
 

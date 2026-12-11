@@ -6,8 +6,8 @@ description: Change or reset bb's interface and code fonts set by the Fonts plug
 # Fonts plugin
 
 The Fonts plugin sets bb's interface and code typefaces, sizes, weights, line
-heights, spacing and ligatures. The person changes them in Settings, on the
-Fonts plugin page. Settings live on the bb server, so every window and device
+heights, spacing and ligatures. The person changes them in Settings → Appearance,
+under Fonts, or on the Fonts plugin page. Settings live on the bb server, so every window and device
 gets the same values. It never changes the colour theme.
 
 ## Read the current settings

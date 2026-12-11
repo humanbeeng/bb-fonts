@@ -3,9 +3,10 @@ colour theme.
 
 ## What you get
 
-- A **Fonts** page in Settings with two sections, Interface and Code.
-- For each: typeface (with a picker for the fonts on your computer in Chrome
-  and bb desktop), style, size, weight, line height, character spacing,
+- A **Fonts** section on Settings → Appearance, also on its own page under
+  plugins, with two parts, Interface and Code.
+- For each: typeface (a searchable list of the fonts on your computer in
+  Chrome and bb desktop, or any name you type), style, size, weight, line height, character spacing,
   ligatures, fallback fonts and faux bold and italic.
 - A font smoothing switch for macOS.
 - Changes show at once in every open bb window, with a preview under each
