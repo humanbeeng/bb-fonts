@@ -42,10 +42,10 @@ import {
   type Section,
 } from "./fonts";
 
-// Each save sends the whole settings object. Two saves before React
-// re-renders (both Reset buttons clicked in a row) would each build on the
-// same render, and the second would undo the first, so saves build on the
-// newest settings this window has seen or sent instead.
+// Each save sends the whole settings object. Two saves in the same task (a
+// script clicking both Reset buttons) would each build on the same render, and
+// the second would undo the first, so saves build on the newest settings this
+// window has seen or sent instead. Separate human clicks re-render in between.
 let latest: FontSettings | undefined;
 
 function useFontSettings() {
