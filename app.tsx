@@ -27,6 +27,7 @@ import { rpcContract } from "./contract";
 import { FontPicker } from "./font-picker";
 import {
   BB_DEFAULTS,
+  INTERFACE_SIZE_MAX,
   inRange,
   snapToStep,
   splitNames,
@@ -134,6 +135,7 @@ function NumberField({
   placeholder,
   unit,
   label,
+  max = LIMITS[field].max,
   onCommit,
 }: {
   field: NumericField;
@@ -141,9 +143,10 @@ function NumberField({
   placeholder: string;
   unit: string;
   label: string;
+  max?: number;
   onCommit: (value: number | undefined) => void;
 }) {
-  const { min, max, step } = LIMITS[field];
+  const { min, step } = LIMITS[field];
   const [draft, setDraft] = useState(value?.toString() ?? "");
   useEffect(() => setDraft(value?.toString() ?? ""), [value]);
   const parse = (text: string) =>
@@ -155,7 +158,7 @@ function NumberField({
     if (event.target.validity.badInput) return;
     setDraft(event.target.value);
     const next = parse(event.target.value);
-    if (next !== undefined && !inRange(field, next)) return;
+    if (next !== undefined && (!inRange(field, next) || next > max)) return;
     const snapped = next === undefined ? undefined : snapToStep(field, next);
     if (snapped !== value) onCommit(snapped);
   };
@@ -249,13 +252,17 @@ function FaceSettings({
     label: string,
     unit: string,
     placeholder: string,
+    max?: number,
   ) => (
     <SettingsListItem
       title={label}
+      description={max === undefined ? undefined : `${LIMITS[field].min} to ${max} ${unit}.`}
       control={
         <NumberField
           field={field}
-          value={face[field]}
+          // A size saved before the cap shows as what bb actually draws.
+          value={face[field] === undefined || max === undefined ? face[field] : Math.min(face[field], max)}
+          max={max}
           unit={unit}
           placeholder={placeholder}
           label={`${name} ${label.toLowerCase()}`}
@@ -311,7 +318,13 @@ function FaceSettings({
         }
       />
       {tristate("italic", "Style", { on: "Italic", off: "Normal" })}
-      {number("size", "Size", "px", String(BB_DEFAULTS[section]))}
+      {number(
+        "size",
+        "Size",
+        "px",
+        String(BB_DEFAULTS[section]),
+        section === "interface" ? INTERFACE_SIZE_MAX : LIMITS.size.max,
+      )}
       {number("weight", "Weight", "", "400")}
       {number("lineHeight", "Line height", "%", "Auto")}
       {number("letterSpacing", "Character spacing", "%", "100")}

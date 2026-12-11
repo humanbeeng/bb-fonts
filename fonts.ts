@@ -141,6 +141,11 @@ function rule(selector: string, body: string[]): string {
 // `text-xs` code blocks and the 12px bb gives Pierre diffs.
 export const BB_DEFAULTS = { interface: 13, code: 12 } as const;
 
+// Above this, bb's fixed-height rows start to cut text (measured live on bb
+// 0.51: the composer's 24px footer labels clip at 22). Settings saved under
+// the old 32 limit are clamped when drawn, so they still parse and render.
+export const INTERFACE_SIZE_MAX = 21;
+
 // Every bb-internal hook lives here; a bb release that renames one breaks
 // only that control.
 // - :root:root outranks the active theme's `:root` / `.dark` blocks.
@@ -243,7 +248,10 @@ export function fontsCss(settings: FontSettings): string {
   if (codeStack)
     root.push(`--font-mono: ${codeStack};`, `--diffs-font-family: ${codeStack};`);
 
-  const scale = ui.size === undefined ? undefined : ui.size / BB_DEFAULTS.interface;
+  const scale =
+    ui.size === undefined
+      ? undefined
+      : Math.min(ui.size, INTERFACE_SIZE_MAX) / BB_DEFAULTS.interface;
   const ratio = ui.lineHeight === undefined ? undefined : round(ui.lineHeight / 100);
   root.push(...textTokens(BB_TEXT, scale, ratio));
   const phone = textTokens(BB_TEXT_PHONE, scale, ratio);

@@ -130,3 +130,9 @@ test("a chosen line height replaces bb's fixed ones rather than being scaled", (
   assert.match(out, /--text-base--line-height: 1.5;/);
   assert.doesNotMatch(out, /--text-base--line-height: [\d.]+rem/);
 });
+
+test("an interface size above the cap, saved under the old limit, draws at the cap", () => {
+  assert.equal(css({ interface: { size: 24 } }), css({ interface: { size: 21 } }));
+  assert.match(css({ interface: { size: 32 } }), /--text-sm: 1.313rem;/);
+  assert.ok(fontSettingsSchema.safeParse({ interface: { size: 24 } }).success);
+});
