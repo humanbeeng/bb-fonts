@@ -25,7 +25,7 @@ test("each interface control maps to its declaration", () => {
     interface: { size: 15, weight: 450, lineHeight: 140, letterSpacing: 102, italic: true, ligatures: false, synthesis: false },
     smoothing: true,
   });
-  assert.match(out, /:root:root \{[^}]*font-size: 115.385%;/);
+  assert.match(out, /--text-sm: 0.937rem;/);
   // A ratio, not a length: children of other sizes must scale it to their own.
   assert.match(out, /--text-sm--line-height: 1.4;/);
   assert.match(out, /body \{[^}]*font-weight: 450;/);
@@ -109,4 +109,24 @@ test("interface style, spacing, ligatures and synthesis do not leak into code", 
   assert.doesNotMatch(codeRule, /font-weight/);
   assert.match(css({ interface: { italic: true }, code: { italic: true } }), /code, pre[^}]*font-style: italic;/);
   assert.doesNotMatch(css({ interface: { size: 15 } }), /code, pre/);
+});
+
+test("interface size scales bb's text tokens only, never the root font size", () => {
+  const out = css({ interface: { size: 18 } });
+  assert.doesNotMatch(out, /(^|\s)font-size: [\d.]+%/m);
+  // 18/13 of bb's 0.8125rem text-sm is 1.125rem (18px).
+  assert.match(out, /:root:root \{[^}]*--text-sm: 1.125rem;/);
+  assert.match(out, /:root:root \{[^}]*--text-xs: 1.038rem;/);
+  // bb's fixed line heights grow with the text; its ratio ones already do.
+  assert.match(out, /:root:root \{[^}]*--text-base--line-height: 1.904rem;/);
+  assert.doesNotMatch(out, /^:root:root \{[^}]*--text-sm--line-height/);
+  // Phones keep bb's larger sizes, scaled the same way.
+  assert.match(out, /@media \(width<=767px\) and \(pointer:coarse\) \{\n:root:root \{[^}]*--text-sm: 1.298rem;/);
+  assert.match(out, /:root \.text-\\\[13px\\\] \{\n  font-size: 18px;/);
+});
+
+test("a chosen line height replaces bb's fixed ones rather than being scaled", () => {
+  const out = css({ interface: { size: 18, lineHeight: 150 } });
+  assert.match(out, /--text-base--line-height: 1.5;/);
+  assert.doesNotMatch(out, /--text-base--line-height: [\d.]+rem/);
 });

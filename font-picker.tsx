@@ -179,11 +179,23 @@ function FontSearch({
     setShownFonts(fonts);
     setActive(startIndex());
   }
-  // The popover's height limit comes from Radix only once it is positioned,
-  // a frame after mount; scrolling the list before then is lost.
+  // Radix limits the popover's height only once it has positioned it, which
+  // can take a few frames, and a scroll made before then is lost. So the list
+  // re-centres on the saved font each time its height settles, until the
+  // person scrolls, types or points.
+  const touched = useRef(false);
+  const touch = () => {
+    touched.current = true;
+  };
   useEffect(() => {
-    const frame = requestAnimationFrame(() => reveal(list.current, active, true));
-    return () => cancelAnimationFrame(frame);
+    const element = list.current;
+    if (!element) return;
+    const index = active;
+    const observer = new ResizeObserver(() => {
+      if (!touched.current) reveal(element, index, true);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [fonts]);
 
   // The drawer focuses its own panel when it opens, so focus waits a frame.
@@ -201,6 +213,7 @@ function FontSearch({
     else onChoose(parseTypeface(row.text));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    touch();
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const next = Math.min(rows.length - 1, Math.max(0, active + (event.key === "ArrowDown" ? 1 : -1)));
@@ -246,7 +259,10 @@ function FontSearch({
         role="listbox"
         aria-label={label}
         // Handled here, not per row, so hovering re-renders two rows, not all.
+        onWheel={touch}
+        onTouchStart={touch}
         onPointerMove={(event) => {
+          touch();
           const index = rowIndex(event);
           if (index !== undefined) setActive(index);
         }}

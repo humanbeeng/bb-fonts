@@ -144,13 +144,67 @@ export const BB_DEFAULTS = { interface: 13, code: 12 } as const;
 // Every bb-internal hook lives here; a bb release that renames one breaks
 // only that control.
 // - :root:root outranks the active theme's `:root` / `.dark` blocks.
-// - bb's text scale is rem-based, so the root font size scales the whole UI.
-// - Tailwind line heights come from --text-*--line-height tokens.
+// - Text sizes come from Tailwind's --text-* tokens, so scaling those (not
+//   the root font size, which every rem of spacing also follows) resizes text
+//   and leaves the layout alone. Line heights come from --text-*--line-height.
 // - Diffs and file previews set --diffs-font-size/--diffs-line-height inline
 //   on their wrapper, so only !important on that wrapper outranks them.
 // - Pierre ignores --font-mono; it reads --diffs-font-family.
 const ROOT = ":root:root";
 const TEXT_TOKENS = ["2xs", "xs", "sm", "base", "lg", "xl", "2xl"];
+// bb's own token values (bb 0.51), in rem: [size, line height]. A null line
+// height is a ratio in bb's CSS, which already follows the size.
+type TextScale = Record<string, [number, number | null]>;
+const BB_TEXT: TextScale = {
+  "2xs": [0.625, 0.875],
+  xs: [0.75, null],
+  sm: [0.8125, null],
+  base: [0.9375, 1.375],
+  lg: [1.125, null],
+  xl: [1.25, null],
+  "2xl": [1.5, null],
+  "3xl": [1.875, null],
+  "4xl": [2.25, null],
+  "5xl": [3, null],
+  "6xl": [3.75, null],
+  "7xl": [4.5, null],
+  "8xl": [6, null],
+  "9xl": [8, null],
+};
+// bb swaps in larger small sizes on phones, under this exact query; without
+// a copy of it, :root:root would hold phones at the desktop sizes.
+const BB_TEXT_PHONE_QUERY = "@media (width<=767px) and (pointer:coarse)";
+const BB_TEXT_PHONE: TextScale = {
+  "2xs": [0.6875, 0.9375],
+  xs: [0.875, 1.25],
+  sm: [0.9375, 1.375],
+  base: [1, 1.5],
+};
+// Text bb sizes with arbitrary values instead of tokens, in px.
+const BB_FIXED_TEXT: [string, number][] = [
+  [".text-\\[9px\\]", 9],
+  [".text-\\[10px\\]", 10],
+  [".text-\\[11px\\]", 11],
+  [".text-\\[13px\\]", 13],
+  [".text-\\[0\\.8rem\\]", 12.8],
+];
+
+// Exported for tests.
+export function textTokens(
+  table: TextScale,
+  scale: number | undefined,
+  lineHeight: number | undefined,
+): string[] {
+  const out: string[] = [];
+  for (const [token, [size, height]] of Object.entries(table)) {
+    if (scale !== undefined) out.push(`--text-${token}: ${round(size * scale)}rem;`);
+    if (lineHeight !== undefined && TEXT_TOKENS.includes(token))
+      out.push(`--text-${token}--line-height: ${lineHeight};`);
+    else if (scale !== undefined && height !== null)
+      out.push(`--text-${token}--line-height: ${round(height * scale)}rem;`);
+  }
+  return out;
+}
 const PIERRE = '[style*="--diffs-font-size"]';
 const CODE_BLOCK = "pre code";
 const CODE_TEXT = `code, pre, kbd, samp, .font-mono, ${PIERRE}`;
@@ -178,14 +232,15 @@ export function fontsCss(settings: FontSettings): string {
   if (codeStack)
     root.push(`--font-mono: ${codeStack};`, `--diffs-font-family: ${codeStack};`);
 
-  if (ui.size !== undefined)
-    root.push(`font-size: ${round((100 * ui.size) / BB_DEFAULTS.interface)}%;`);
-  if (ui.lineHeight !== undefined) {
-    const ratio = round(ui.lineHeight / 100);
-    for (const token of TEXT_TOKENS)
-      root.push(`--text-${token}--line-height: ${ratio};`);
-    body.push(`line-height: ${ratio};`);
-  }
+  const scale = ui.size === undefined ? undefined : ui.size / BB_DEFAULTS.interface;
+  const ratio = ui.lineHeight === undefined ? undefined : round(ui.lineHeight / 100);
+  root.push(...textTokens(BB_TEXT, scale, ratio));
+  const phone = textTokens(BB_TEXT_PHONE, scale, ratio);
+  if (ratio !== undefined) body.push(`line-height: ${ratio};`);
+  const fixed =
+    scale === undefined
+      ? ""
+      : BB_FIXED_TEXT.map(([cls, px]) => rule(`:root ${cls}`, [`font-size: ${round(px * scale)}px;`])).join("");
   if (settings.smoothing !== undefined)
     body.push(
       `-webkit-font-smoothing: ${settings.smoothing ? "antialiased" : "auto"};`,
@@ -213,6 +268,8 @@ export function fontsCss(settings: FontSettings): string {
 
   return (
     rule(ROOT, root) +
+    (phone.length ? `${BB_TEXT_PHONE_QUERY} {\n${rule(ROOT, phone)}}\n` : "") +
+    fixed +
     rule("body", body) +
     rule(CODE_TEXT, codeText) +
     rule(CODE_BLOCK, codeBlock) +
