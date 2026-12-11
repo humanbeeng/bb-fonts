@@ -43,11 +43,14 @@ let localFonts: Promise<string[]> | undefined;
 function loadLocalFonts(): Promise<string[]> {
   const query = (window as LocalFontsWindow).queryLocalFonts;
   if (!query) return Promise.resolve([]);
+  // An empty or failed answer usually means access wasn't granted yet, so
+  // the next open asks again instead of keeping the empty list.
   localFonts ??= query()
     .then((fonts) => [...new Set(fonts.map((font) => font.family))].sort())
-    .catch(() => {
-      localFonts = undefined;
-      return [];
+    .catch(() => [])
+    .then((names) => {
+      if (!names.length) localFonts = undefined;
+      return names;
     });
   return localFonts;
 }
@@ -90,12 +93,13 @@ export function FontPicker({
   const matches = typed
     ? experimental_searchPickerOptions({ options: fonts, query: typed, getLabel: (name) => name })
     : fonts;
+  // The typed row comes last so Enter after "helv" picks Helvetica, not "helv".
   const rows: Row[] = [
     ...(typed ? [] : [{ kind: "default" } as const]),
+    ...matches.map((name) => ({ kind: "font", name }) as const),
     ...(typed && !matches.some((name) => name.toLowerCase() === typed.toLowerCase())
       ? [{ kind: "typed", name: typed } as const]
       : []),
-    ...matches.map((name) => ({ kind: "font", name }) as const),
   ];
 
   useEffect(() => setActive(0), [query]);
