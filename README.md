@@ -10,8 +10,8 @@ touched.
 bb plugin install git:https://github.com/humanbeeng/bb-fonts.git@main
 ```
 
-Then open **Settings → Appearance** and scroll to **Fonts**, under bb's own
-appearance controls. The same controls are also on **Settings → Fonts**, under
+Then open **Settings → Appearance**. **Fonts** sits directly under bb's own
+Appearance card. The same controls are also on **Settings → Fonts**, under
 plugins in the settings sidebar. Change any value and every open bb window
 updates at once.
 
@@ -22,10 +22,10 @@ diffs, file previews, paths). Each has:
 
 | Setting | Notes |
 | --- | --- |
-| Typeface | Opens a searchable list of the fonts on this computer, each drawn in its own typeface (the list needs Chrome or bb desktop). Type any name to use one that isn't listed. The font must be installed on each device. |
+| Typeface | Opens a searchable list of the fonts on this computer, each drawn in its own typeface (the list needs Chrome or bb desktop). Type any name to use one that isn't listed, or paste a CSS stack (`Inter, system-ui`) to set the typeface and its fallbacks at once. The font must be installed on each device. |
 | Fallback fonts | Comma separated, used in order. Generic names such as `system-ui` work. `sans-serif` or `monospace` is added last if missing. |
 | Style | Normal or italic. |
-| Size | Pixels. Interface size scales the whole UI. Code size applies to code blocks, diffs and file previews; inline code keeps the interface size. |
+| Size | Pixels. Interface size changes the size of bb's text only; spacing, icons and widths stay as they are. Code size applies to code blocks, diffs and file previews; inline code keeps the interface size. |
 | Weight | 100 to 900. |
 | Line height | Percent of the font size. |
 | Character spacing | Percent; 100 is normal. |
@@ -59,17 +59,19 @@ The bundled skill (`skills/fonts/SKILL.md`) documents the settings shape.
 - `app.tsx`: an app overlay that keeps one `<style>` element in each bb
   window in step with the settings, the settings controls on the plugin page,
   and a second overlay that places the same controls on Settings → Appearance,
-  after bb's `section[data-settings-anchor="Appearance"]`. If bb renames that
-  anchor or the route, the Appearance copy is not drawn and the plugin page
-  still works.
-- `font-picker.tsx`: the searchable typeface picker.
+  directly after bb's `section[data-settings-anchor="Appearance"]`, marked
+  `data-plugin-section="fonts"` so other plugins can place their own section
+  after it. If bb renames that anchor or the route, the Appearance copy is not
+  drawn and the plugin page still works.
+- `font-picker.tsx`, `picker-rows.ts`: the searchable typeface picker, and the
+  rules for which row Enter picks.
 
 ## Develop
 
 ```sh
 npm install
 npx tsc -p .
-node --test --test-concurrency=4 fonts.test.ts
+node --test --test-concurrency=4 fonts.test.ts picker-rows.test.ts
 bb plugin build
 ```
 
